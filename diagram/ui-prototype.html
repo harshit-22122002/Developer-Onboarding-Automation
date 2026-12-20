@@ -1,0 +1,571 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Developer Onboarding Automation UI Prototype</title>
+  <style>
+    html { color-scheme: light dark; }
+    body {
+      margin: 0;
+      padding: 24px;
+      background: light-dark(#e7eef0, #0c1114);
+      font-family: Segoe UI, system-ui, sans-serif;
+    }
+    .page {
+      max-width: 1100px;
+      margin: 0 auto;
+    }
+  </style>
+</head>
+<body>
+  <div class="page">
+<div id="doa-proto">
+  <style>
+    #doa-proto {
+      --bg: light-dark(#f3f6f7, #10161a);
+      --surface: light-dark(#ffffff, #182127);
+      --surface-2: light-dark(#e8eef0, #212c33);
+      --ink: light-dark(#142126, #e8eef1);
+      --muted: light-dark(#4d6168, #9aafb6);
+      --line: light-dark(#d3dee2, #2d3c44);
+      --brand: light-dark(#0d6e6a, #3db8b2);
+      --brand-ink: light-dark(#ffffff, #07211f);
+      --ok: light-dark(#1f7a45, #5dca84);
+      --warn: light-dark(#9a5b08, #e0a44a);
+      --bad: light-dark(#b42318, #ef7a70);
+      --info: light-dark(#175cd3, #7aa7f5);
+      color: var(--ink);
+      font-family: "Segoe UI", system-ui, sans-serif;
+      font-size: 14px;
+      line-height: 1.45;
+    }
+    #doa-proto * { box-sizing: border-box; }
+    #doa-proto button, #doa-proto input, #doa-proto select, #doa-proto textarea {
+      font: inherit;
+      color: inherit;
+    }
+    #doa-proto .app {
+      background: var(--bg);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      overflow: hidden;
+      min-height: 560px;
+    }
+    #doa-proto .login-wrap {
+      min-height: 560px;
+      display: grid;
+      grid-template-columns: 1.1fr 0.9fr;
+    }
+    #doa-proto .login-hero {
+      background: var(--brand);
+      color: var(--brand-ink);
+      padding: 36px 32px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    #doa-proto .login-hero h1 { margin: 0 0 10px; font-size: 28px; line-height: 1.2; font-weight: 600; }
+    #doa-proto .login-hero p { margin: 0; max-width: 34ch; opacity: 0.92; }
+    #doa-proto .login-points { margin: 28px 0 0; padding: 0; list-style: none; display: grid; gap: 10px; }
+    #doa-proto .login-points li { padding-left: 16px; position: relative; }
+    #doa-proto .login-points li:before {
+      content: "";
+      width: 7px; height: 7px; border-radius: 50%;
+      background: var(--brand-ink);
+      position: absolute; left: 0; top: 7px;
+    }
+    #doa-proto .login-card { padding: 36px 32px; background: var(--surface); }
+    #doa-proto .login-card h2 { margin: 0 0 6px; font-size: 22px; }
+    #doa-proto .hint { color: var(--muted); margin: 0 0 18px; }
+    #doa-proto .field { display: grid; gap: 6px; margin-bottom: 12px; }
+    #doa-proto .field span { font-size: 12px; color: var(--muted); }
+    #doa-proto input, #doa-proto select, #doa-proto textarea {
+      width: 100%;
+      border: 1px solid var(--line);
+      background: var(--bg);
+      border-radius: 8px;
+      padding: 10px 12px;
+    }
+    #doa-proto .btn {
+      border: 1px solid var(--line);
+      background: var(--surface);
+      border-radius: 8px;
+      padding: 8px 12px;
+      cursor: pointer;
+    }
+    #doa-proto .btn-primary {
+      background: var(--brand);
+      color: var(--brand-ink);
+      border-color: var(--brand);
+      font-weight: 600;
+    }
+    #doa-proto .btn-block { width: 100%; margin-top: 8px; }
+    #doa-proto .role-switch { display: flex; gap: 8px; margin-bottom: 14px; }
+    #doa-proto .role-switch button { flex: 1; }
+    #doa-proto .role-switch button[aria-pressed="true"] {
+      background: var(--surface-2);
+      border-color: var(--brand);
+      color: var(--brand);
+      font-weight: 600;
+    }
+    #doa-proto .shell { display: grid; grid-template-columns: 220px 1fr; min-height: 560px; }
+    #doa-proto .side {
+      background: var(--surface);
+      border-right: 1px solid var(--line);
+      padding: 16px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    #doa-proto .brand-mark { padding: 4px 8px 12px; }
+    #doa-proto .brand-mark strong { display: block; font-size: 15px; }
+    #doa-proto .brand-mark span { color: var(--muted); font-size: 12px; }
+    #doa-proto .nav-btn {
+      width: 100%;
+      text-align: left;
+      border: 0;
+      background: transparent;
+      border-radius: 8px;
+      padding: 8px 10px;
+      cursor: pointer;
+      color: var(--ink);
+    }
+    #doa-proto .nav-btn[aria-current="page"] {
+      background: var(--surface-2);
+      color: var(--brand);
+      font-weight: 600;
+    }
+    #doa-proto .side-foot { margin-top: auto; padding: 8px; color: var(--muted); font-size: 12px; }
+    #doa-proto .main { padding: 20px 22px 24px; }
+    #doa-proto .top {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      align-items: flex-start;
+      margin-bottom: 16px;
+    }
+    #doa-proto .top h2 { margin: 0 0 4px; font-size: 22px; }
+    #doa-proto .kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 16px; }
+    #doa-proto .kpi {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 12px;
+    }
+    #doa-proto .kpi b { display: block; font-size: 22px; margin-top: 4px; }
+    #doa-proto .kpi span { color: var(--muted); font-size: 12px; }
+    #doa-proto .panel {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 14px;
+      margin-bottom: 12px;
+    }
+    #doa-proto .panel h3 { margin: 0 0 10px; font-size: 15px; }
+    #doa-proto table { width: 100%; border-collapse: collapse; }
+    #doa-proto th, #doa-proto td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+    #doa-proto th { color: var(--muted); font-size: 12px; font-weight: 600; }
+    #doa-proto .badge {
+      display: inline-block;
+      border-radius: 999px;
+      padding: 2px 8px;
+      font-size: 12px;
+      background: var(--surface-2);
+    }
+    #doa-proto .ok { color: var(--ok); }
+    #doa-proto .warn { color: var(--warn); }
+    #doa-proto .bad { color: var(--bad); }
+    #doa-proto .info { color: var(--info); }
+    #doa-proto .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    #doa-proto .split { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    #doa-proto .bar {
+      height: 8px;
+      background: var(--surface-2);
+      border-radius: 99px;
+      overflow: hidden;
+    }
+    #doa-proto .bar > i { display: block; height: 100%; background: var(--brand); }
+    #doa-proto .task {
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 10px;
+      margin-bottom: 8px;
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 8px;
+    }
+    #doa-proto .log {
+      font-family: ui-monospace, Consolas, monospace;
+      font-size: 12px;
+      background: var(--bg);
+      border-radius: 8px;
+      padding: 10px;
+      white-space: pre-wrap;
+    }
+    #doa-proto .err { color: var(--bad); font-size: 12px; min-height: 16px; }
+    #doa-proto .hidden { display: none; }
+    @media (max-width: 760px) {
+      #doa-proto .login-wrap, #doa-proto .shell, #doa-proto .split, #doa-proto .kpis { grid-template-columns: 1fr; }
+      #doa-proto .side { border-right: 0; border-bottom: 1px solid var(--line); }
+    }
+  </style>
+
+  <div class="app" id="doa-login">
+    <div class="login-wrap">
+      <section class="login-hero">
+        <div>
+          <h1>Developer Onboarding Automation</h1>
+          <p>Connect a workstation, scan the local environment, approve an AI setup plan, and let the Local Agent finish the remaining installs.</p>
+          <ul class="login-points">
+            <li>Admin assigns projects and required software versions</li>
+            <li>Developer reviews every generated task before execution</li>
+            <li>Local Agent runs only allowlisted PowerShell actions</li>
+          </ul>
+        </div>
+        <p>ASP.NET Core API · SQL Server · Gemini · .NET Worker Service</p>
+      </section>
+      <section class="login-card">
+        <h2>Sign in</h2>
+        <p class="hint">Choose a role to open the matching workspace. Sample credentials are filled in.</p>
+        <div class="role-switch">
+          <button type="button" id="doa-role-admin" aria-pressed="true">Admin</button>
+          <button type="button" id="doa-role-dev" aria-pressed="false">Developer</button>
+        </div>
+        <label class="field"><span>Email</span><input id="doa-email" type="email" value="admin@company.local" autocomplete="username"></label>
+        <label class="field"><span>Password</span><input id="doa-password" type="password" value="Onboard#2026" autocomplete="current-password"></label>
+        <p class="err" id="doa-login-err"></p>
+        <button type="button" class="btn btn-primary btn-block" id="doa-login-btn">Sign in</button>
+      </section>
+    </div>
+  </div>
+
+  <div class="app hidden" id="doa-app">
+    <div class="shell">
+      <aside class="side">
+        <div class="brand-mark">
+          <strong>Onboard</strong>
+          <span id="doa-who">Admin workspace</span>
+        </div>
+        <div id="doa-nav"></div>
+        <div class="side-foot">
+          <div id="doa-session"></div>
+          <button type="button" class="btn" id="doa-logout" style="margin-top:8px;width:100%">Sign out</button>
+        </div>
+      </aside>
+      <main class="main" id="doa-main"></main>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      var root = document.getElementById("doa-proto");
+      var role = "admin";
+      var page = "dashboard";
+      var pairing = "";
+      var agentOn = false;
+      var scanned = false;
+      var executing = false;
+      var progress = 0;
+      var tasks = [
+        { id: 1, title: "Update Node.js from 18.x to 20.x", reason: "Project requires Node.js 20.x. Scan found 18.x.", status: "Awaiting Approval" },
+        { id: 2, title: "Install Git from the approved source", reason: "Git is missing on this device.", status: "Awaiting Approval" },
+        { id: 3, title: "Clone the Payments API repository", reason: "Assigned project repository is not present.", status: "Awaiting Approval" },
+        { id: 4, title: "Install npm dependencies", reason: "Project setup needs a clean npm install after clone.", status: "Awaiting Approval" }
+      ];
+
+      var adminNav = [
+        ["dashboard", "Dashboard"],
+        ["developers", "Developers"],
+        ["projects", "Projects"],
+        ["requirements", "Requirements"],
+        ["devices", "Devices"],
+        ["logs", "Execution logs"]
+      ];
+      var devNav = [
+        ["home", "My onboarding"],
+        ["projects", "Assigned projects"],
+        ["agent", "Connect agent"],
+        ["scan", "Environment scan"],
+        ["plan", "AI setup plan"],
+        ["progress", "Execution"],
+        ["logs", "Logs and history"]
+      ];
+
+      function $(id) { return document.getElementById(id); }
+      function setRole(next) {
+        role = next;
+        $("doa-role-admin").setAttribute("aria-pressed", next === "admin" ? "true" : "false");
+        $("doa-role-dev").setAttribute("aria-pressed", next === "developer" ? "true" : "false");
+        $("doa-email").value = next === "admin" ? "admin@company.local" : "dev2041@company.local";
+        $("doa-login-err").textContent = "";
+      }
+      function badge(status) {
+        var cls = "info";
+        if (status === "Completed" || status === "Installed" || status === "Connected" || status === "Approved") cls = "ok";
+        else if (status === "Outdated" || status === "Awaiting Approval" || status === "Pending" || status === "Onboarding") cls = "warn";
+        else if (status === "Missing" || status === "Failed" || status === "Rejected") cls = "bad";
+        return '<span class="badge ' + cls + '">' + status + "</span>";
+      }
+      function renderNav() {
+        var items = role === "admin" ? adminNav : devNav;
+        $("doa-nav").innerHTML = items.map(function (item) {
+          return '<button type="button" class="nav-btn" data-page="' + item[0] + '"' + (page === item[0] ? ' aria-current="page"' : "") + ">" + item[1] + "</button>";
+        }).join("");
+        Array.prototype.forEach.call($("doa-nav").querySelectorAll(".nav-btn"), function (btn) {
+          btn.addEventListener("click", function () {
+            page = btn.getAttribute("data-page");
+            render();
+          });
+        });
+      }
+      function header(title, sub, extra) {
+        return '<div class="top"><div><h2>' + title + '</h2><p class="hint">' + sub + "</p></div>" + (extra || "") + "</div>";
+      }
+
+      function adminDashboard() {
+        return header("Admin dashboard", "Track onboarding across developers, projects, and connected devices.") +
+          '<div class="kpis">' +
+            '<div class="kpi"><span>Developers</span><b>18</b></div>' +
+            '<div class="kpi"><span>Projects</span><b>6</b></div>' +
+            '<div class="kpi"><span>Connected devices</span><b>11</b></div>' +
+            '<div class="kpi"><span>Pending onboarding</span><b>4</b></div>' +
+            '<div class="kpi"><span>Completed tasks</span><b>73</b></div>' +
+            '<div class="kpi"><span>Failed tasks</span><b>3</b></div>' +
+          "</div>" +
+          '<div class="split">' +
+            '<section class="panel"><h3>Developers currently onboarding</h3><table><thead><tr><th>Developer</th><th>Project</th><th>Status</th></tr></thead><tbody>' +
+            "<tr><td>DEV-2041</td><td>Payments API</td><td>" + badge("Onboarding") + "</td></tr>" +
+            "<tr><td>DEV-2088</td><td>Claims Portal</td><td>" + badge("Onboarding") + "</td></tr>" +
+            "<tr><td>DEV-2112</td><td>Ops Console</td><td>" + badge("Awaiting Approval") + "</td></tr>" +
+            "</tbody></table></section>" +
+            '<section class="panel"><h3>Project-wise progress</h3>' +
+            '<p>Payments API <span class="hint">62%</span></p><div class="bar"><i style="width:62%"></i></div>' +
+            '<p>Claims Portal <span class="hint">40%</span></p><div class="bar"><i style="width:40%"></i></div>' +
+            '<p>Ops Console <span class="hint">18%</span></p><div class="bar"><i style="width:18%"></i></div>' +
+            "</section></div>" +
+          '<section class="panel"><h3>Recent execution activity</h3><table><thead><tr><th>Task</th><th>Device</th><th>Result</th></tr></thead><tbody>' +
+          "<tr><td>Install Git</td><td>LAP-2041</td><td>" + badge("Completed") + "</td></tr>" +
+          "<tr><td>Update Node.js</td><td>LAP-2088</td><td>" + badge("Failed") + "</td></tr>" +
+          "<tr><td>Clone repository</td><td>LAP-2112</td><td>" + badge("Running") + "</td></tr>" +
+          "</tbody></table></section>";
+      }
+      function adminDevelopers() {
+        return header("Developer management", "Register developers, assign projects, and inspect connected devices.", '<button type="button" class="btn btn-primary">Add developer</button>') +
+          '<section class="panel"><table><thead><tr><th>ID</th><th>Email</th><th>Projects</th><th>Devices</th><th>Status</th></tr></thead><tbody>' +
+          "<tr><td>DEV-2041</td><td>dev2041@company.local</td><td>Payments API</td><td>1</td><td>" + badge("Onboarding") + "</td></tr>" +
+          "<tr><td>DEV-2088</td><td>dev2088@company.local</td><td>Claims Portal</td><td>1</td><td>" + badge("Onboarding") + "</td></tr>" +
+          "<tr><td>DEV-1990</td><td>dev1990@company.local</td><td>Ops Console</td><td>0</td><td>" + badge("Pending") + "</td></tr>" +
+          "</tbody></table></section>";
+      }
+      function adminProjects() {
+        return header("Project management", "Create projects, attach repositories, and keep onboarding instructions current.", '<button type="button" class="btn btn-primary">Create project</button>') +
+          '<section class="panel"><table><thead><tr><th>Project</th><th>Repository</th><th>Developers</th><th>Requirements</th></tr></thead><tbody>' +
+          "<tr><td>Payments API</td><td>https://git.company.local/payments-api</td><td>5</td><td>5</td></tr>" +
+          "<tr><td>Claims Portal</td><td>https://git.company.local/claims-portal</td><td>4</td><td>4</td></tr>" +
+          "<tr><td>Ops Console</td><td>https://git.company.local/ops-console</td><td>3</td><td>5</td></tr>" +
+          "</tbody></table></section>";
+      }
+      function adminRequirements() {
+        return header("Software requirements", "Payments API required versions. Admins can set minimum or exact versions.") +
+          '<section class="panel"><table><thead><tr><th>Software</th><th>Required version</th><th>Rule</th><th>Approved source</th></tr></thead><tbody>' +
+          "<tr><td>Node.js</td><td>20.x</td><td>Exact major</td><td>nodejs.org LTS</td></tr>" +
+          "<tr><td>.NET SDK</td><td>8.0</td><td>Minimum</td><td>Microsoft download</td></tr>" +
+          "<tr><td>Git</td><td>Latest approved</td><td>Minimum</td><td>Git for Windows</td></tr>" +
+          "<tr><td>MySQL</td><td>8.x</td><td>Exact major</td><td>Internal package store</td></tr>" +
+          "<tr><td>Visual Studio Code</td><td>Latest approved</td><td>Minimum</td><td>Microsoft download</td></tr>" +
+          "</tbody></table></section>";
+      }
+      function adminDevices() {
+        return header("Device management", "Review paired computers, heartbeat status, and revoke access when needed.") +
+          '<section class="panel"><table><thead><tr><th>Device</th><th>Developer</th><th>OS</th><th>Last heartbeat</th><th>Status</th></tr></thead><tbody>' +
+          "<tr><td>LAP-2041</td><td>DEV-2041</td><td>Windows 11</td><td>2 min ago</td><td>" + badge("Connected") + "</td></tr>" +
+          "<tr><td>LAP-2088</td><td>DEV-2088</td><td>Windows 11</td><td>11 min ago</td><td>" + badge("Connected") + "</td></tr>" +
+          "<tr><td>LAP-1902</td><td>DEV-1990</td><td>Windows 10</td><td>Revoked</td><td>" + badge("Failed") + "</td></tr>" +
+          "</tbody></table></section>";
+      }
+      function adminLogs() {
+        return header("Execution logs", "Inspect automation history and Gemini error analysis for failed tasks.") +
+          '<section class="panel"><h3>Node.js installation · Failed</h3><div class="log">Installation process returned a non-zero exit code.\nExit code: 1603\nDevice: LAP-2088</div></section>' +
+          '<section class="panel"><h3>Gemini error analysis</h3><p>Possible cause: the installer did not complete, often because of missing administrator rights or a locked package.</p><p class="hint">Suggested next steps: check the install log, confirm Windows UAC approval, then retry the already approved task. Any changed task needs a fresh approval.</p></section>';
+      }
+
+      function devHome() {
+        return header("My onboarding", "Payments API is assigned. Finish device pairing, scan, and task approval to complete setup.") +
+          '<div class="kpis">' +
+            '<div class="kpi"><span>Assigned projects</span><b>1</b></div>' +
+            '<div class="kpi"><span>Agent</span><b>' + (agentOn ? "Online" : "Offline") + "</b></div>" +
+            '<div class="kpi"><span>Plan tasks</span><b>' + tasks.filter(function (t) { return t.status === "Completed"; }).length + " / " + tasks.length + "</b></div>" +
+          "</div>" +
+          '<section class="panel"><h3>Next step</h3><p>' +
+            (!agentOn ? "Install the Local Agent, generate a pairing code, and connect this computer." :
+              !scanned ? "Start an environment scan so Gemini can compare this machine with Payments API requirements." :
+              tasks.some(function (t) { return t.status === "Awaiting Approval"; }) ? "Review the AI setup plan and approve the tasks you want the agent to run." :
+              "Approved tasks can now run on the Local Agent.") +
+          "</p></section>";
+      }
+      function devProjects() {
+        return header("Assigned projects", "You can open only the projects assigned to your account.") +
+          '<section class="panel"><table><thead><tr><th>Project</th><th>Repository</th><th>Instructions</th></tr></thead><tbody>' +
+          "<tr><td>Payments API</td><td>https://git.company.local/payments-api</td><td>Use Node.js 20.x, .NET SDK 8.0, and Git. Clone, restore, then run the API locally.</td></tr>" +
+          "</tbody></table></section>";
+      }
+      function devAgent() {
+        return header("Connect Local Agent", "Generate a short-lived pairing code, then enter it in the installed agent.") +
+          '<section class="panel"><div class="row"><button type="button" class="btn btn-primary" id="doa-pair">Generate pairing code</button>' +
+          '<button type="button" class="btn" id="doa-connect"' + (pairing ? "" : " disabled") + ">Simulate agent connect</button></div>" +
+          '<p class="hint" style="margin-top:12px">Pairing code: <strong>' + (pairing || "Not generated") + "</strong></p>" +
+          "<p>Device status: " + badge(agentOn ? "Connected" : "Pending") + (agentOn ? " · LAP-2041 · Windows 11" : "") + "</p></section>";
+      }
+      function devScan() {
+        return header("Environment scan", "The Local Agent reports installed software and versions to the backend.", agentOn ? '<button type="button" class="btn btn-primary" id="doa-scan">Start scan</button>' : "") +
+          (!agentOn ? '<section class="panel"><p>Connect the Local Agent before starting a scan.</p></section>' :
+            !scanned ? '<section class="panel"><p>No scan has been stored for LAP-2041 yet.</p></section>' :
+            '<section class="panel"><table><thead><tr><th>Software</th><th>Installed version</th><th>Status</th></tr></thead><tbody>' +
+            "<tr><td>Node.js</td><td>18.x</td><td>" + badge("Outdated") + "</td></tr>" +
+            "<tr><td>.NET SDK</td><td>8.0</td><td>" + badge("Installed") + "</td></tr>" +
+            "<tr><td>Git</td><td>Not installed</td><td>" + badge("Missing") + "</td></tr>" +
+            "<tr><td>MySQL</td><td>8.x</td><td>" + badge("Installed") + "</td></tr>" +
+            "</tbody></table></section>");
+      }
+      function taskActions(task) {
+        if (task.status !== "Awaiting Approval") return badge(task.status);
+        return '<div class="row"><button type="button" class="btn" data-reject="' + task.id + '">Reject</button><button type="button" class="btn btn-primary" data-approve="' + task.id + '">Approve</button></div>';
+      }
+      function devPlan() {
+        var waiting = tasks.filter(function (t) { return t.status === "Awaiting Approval"; }).length;
+        return header("AI setup plan", "Gemini recommends actions. You approve or reject each task. The agent never runs unapproved work.",
+          waiting ? '<div class="row"><button type="button" class="btn" id="doa-reject-all">Reject remaining</button><button type="button" class="btn btn-primary" id="doa-approve-all">Approve remaining</button></div>' : "") +
+          (!scanned ? '<section class="panel"><p>Scan the environment first. The plan is generated from scan results and Payments API requirements.</p></section>' :
+            '<section class="panel"><p class="hint">2 software actions required, then repository setup. .NET SDK 8.0 needs no change.</p>' +
+            tasks.map(function (task) {
+              return '<div class="task"><div><strong>' + task.title + '</strong><p class="hint" style="margin:4px 0 0">' + task.reason + "</p></div>" + taskActions(task) + "</div>";
+            }).join("") + "</section>");
+      }
+      function devProgress() {
+        var approved = tasks.filter(function (t) { return t.status === "Approved" || t.status === "Running" || t.status === "Completed" || t.status === "Failed"; }).length;
+        return header("Execution progress", "The Local Agent polls for approved tasks and reports each result.",
+          approved ? '<button type="button" class="btn btn-primary" id="doa-run"' + (executing ? " disabled" : "") + ">Run approved tasks</button>" : "") +
+          '<section class="panel"><p>Overall progress</p><div class="bar"><i style="width:' + progress + '%"></i></div><p class="hint">' + progress + "% complete</p></section>" +
+          '<section class="panel"><table><thead><tr><th>Task</th><th>Status</th></tr></thead><tbody>' +
+          tasks.map(function (t) { return "<tr><td>" + t.title + "</td><td>" + badge(t.status) + "</td></tr>"; }).join("") +
+          "</tbody></table></section>";
+      }
+      function devLogs() {
+        return header("Logs and onboarding history", "Review scan history, approvals, and execution results for this device.") +
+          '<section class="panel"><table><thead><tr><th>When</th><th>Event</th><th>Result</th></tr></thead><tbody>' +
+          "<tr><td>Today 09:12</td><td>Device pairing</td><td>" + badge(agentOn ? "Completed" : "Pending") + "</td></tr>" +
+          "<tr><td>Today 09:18</td><td>Environment scan</td><td>" + badge(scanned ? "Completed" : "Pending") + "</td></tr>" +
+          "<tr><td>Today 09:24</td><td>AI plan generated</td><td>" + badge(scanned ? "Completed" : "Pending") + "</td></tr>" +
+          "<tr><td>Today 09:40</td><td>Approved task execution</td><td>" + badge(progress === 100 ? "Completed" : executing ? "Running" : "Pending") + "</td></tr>" +
+          "</tbody></table></section>";
+      }
+
+      function bindPage() {
+        var pair = $("doa-pair");
+        if (pair) pair.addEventListener("click", function () {
+          pairing = "K7M2-" + Math.floor(1000 + Math.random() * 9000);
+          render();
+        });
+        var connect = $("doa-connect");
+        if (connect) connect.addEventListener("click", function () { agentOn = true; render(); });
+        var scan = $("doa-scan");
+        if (scan) scan.addEventListener("click", function () { scanned = true; render(); });
+        Array.prototype.forEach.call(root.querySelectorAll("[data-approve]"), function (btn) {
+          btn.addEventListener("click", function () {
+            var id = Number(btn.getAttribute("data-approve"));
+            tasks.forEach(function (t) { if (t.id === id) t.status = "Approved"; });
+            render();
+          });
+        });
+        Array.prototype.forEach.call(root.querySelectorAll("[data-reject]"), function (btn) {
+          btn.addEventListener("click", function () {
+            var id = Number(btn.getAttribute("data-reject"));
+            tasks.forEach(function (t) { if (t.id === id) t.status = "Rejected"; });
+            render();
+          });
+        });
+        var approveAll = $("doa-approve-all");
+        if (approveAll) approveAll.addEventListener("click", function () {
+          tasks.forEach(function (t) { if (t.status === "Awaiting Approval") t.status = "Approved"; });
+          render();
+        });
+        var rejectAll = $("doa-reject-all");
+        if (rejectAll) rejectAll.addEventListener("click", function () {
+          tasks.forEach(function (t) { if (t.status === "Awaiting Approval") t.status = "Rejected"; });
+          render();
+        });
+        var run = $("doa-run");
+        if (run) run.addEventListener("click", function () {
+          var queue = tasks.filter(function (t) { return t.status === "Approved"; });
+          if (!queue.length) return;
+          executing = true;
+          var i = 0;
+          function step() {
+            if (i >= queue.length) {
+              executing = false;
+              var done = tasks.filter(function (t) { return t.status === "Completed" || t.status === "Rejected"; }).length;
+              progress = Math.round((done / tasks.length) * 100);
+              render();
+              return;
+            }
+            queue[i].status = "Running";
+            render();
+            setTimeout(function () {
+              queue[i].status = "Completed";
+              i += 1;
+              var done = tasks.filter(function (t) { return t.status === "Completed" || t.status === "Rejected"; }).length;
+              progress = Math.round((done / tasks.length) * 100);
+              step();
+            }, 450);
+          }
+          step();
+        });
+      }
+
+      function render() {
+        $("doa-who").textContent = role === "admin" ? "Admin workspace" : "Developer workspace";
+        $("doa-session").textContent = role === "admin" ? "admin@company.local" : "dev2041@company.local";
+        renderNav();
+        var html = "";
+        if (role === "admin") {
+          html = page === "developers" ? adminDevelopers() :
+            page === "projects" ? adminProjects() :
+            page === "requirements" ? adminRequirements() :
+            page === "devices" ? adminDevices() :
+            page === "logs" ? adminLogs() : adminDashboard();
+        } else {
+          html = page === "projects" ? devProjects() :
+            page === "agent" ? devAgent() :
+            page === "scan" ? devScan() :
+            page === "plan" ? devPlan() :
+            page === "progress" ? devProgress() :
+            page === "logs" ? devLogs() : devHome();
+        }
+        $("doa-main").innerHTML = html;
+        bindPage();
+      }
+
+      $("doa-role-admin").addEventListener("click", function () { setRole("admin"); });
+      $("doa-role-dev").addEventListener("click", function () { setRole("developer"); });
+      $("doa-login-btn").addEventListener("click", function () {
+        if (!$("doa-email").value || !$("doa-password").value) {
+          $("doa-login-err").textContent = "Enter an email and password, then sign in.";
+          return;
+        }
+        $("doa-login").classList.add("hidden");
+        $("doa-app").classList.remove("hidden");
+        page = role === "admin" ? "dashboard" : "home";
+        render();
+      });
+      $("doa-logout").addEventListener("click", function () {
+        $("doa-app").classList.add("hidden");
+        $("doa-login").classList.remove("hidden");
+      });
+    })();
+  </script>
+</div>
+
+  </div>
+</body>
+</html>
