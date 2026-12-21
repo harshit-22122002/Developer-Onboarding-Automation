@@ -1,0 +1,127 @@
+.login-page {
+  min-height: 100vh;
+  display: grid;
+  grid-template-columns: 1.1fr 0.9fr;
+}
+
+.login-hero {
+  background: #0d6e6a;
+  color: #fff;
+  padding: 48px 40px;
+}
+
+.login-hero h1 {
+  margin: 0 0 12px;
+  font-size: 32px;
+}
+
+.login-card,
+.app-shell,
+.panel,
+.kpis article {
+  background: #fff;
+}
+
+.login-card {
+  padding: 48px 40px;
+  display: grid;
+  gap: 12px;
+}
+
+.login-card label,
+.role-switch {
+  display: grid;
+  gap: 6px;
+}
+
+.role-switch {
+  grid-template-columns: 1fr 1fr;
+}
+
+.role-switch button.active,
+.primary {
+  background: #0d6e6a;
+  color: #fff;
+  border-color: #0d6e6a;
+}
+
+input,
+button {
+  font: inherit;
+  padding: 10px 12px;
+  border: 1px solid #d3dee2;
+  border-radius: 8px;
+}
+
+.app-shell {
+  min-height: 100vh;
+  padding: 24px;
+  background: #f3f6f7;
+}
+
+.app-shell header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 16px;
+}
+
+.kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.kpis article,
+.panel {
+  border: 1px solid #d3dee2;
+  border-radius: 10px;
+  padding: 16px;
+}
+
+.kpis b {
+  display: block;
+  font-size: 24px;
+  margin-top: 6px;
+}
+
+.panel {
+  margin-bottom: 12px;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+th,
+td {
+  text-align: left;
+  padding: 8px 6px;
+  border-bottom: 1px solid #d3dee2;
+}
+
+.error {
+  color: #b42318;
+}
+
+.auth-link,
+.status {
+  margin: 0;
+}
+
+.status {
+  padding: 24px;
+}
+
+.developer-kpis {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+@media (max-width: 800px) {
+  .login-page,
+  .kpis {
+    grid-template-columns: 1fr;
+  }
+}

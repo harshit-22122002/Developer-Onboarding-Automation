@@ -1,0 +1,163 @@
+namespace DeveloperOnboarding.Api.Entities;
+
+public class Role
+{
+    public int RoleId { get; set; }
+    public string RoleName { get; set; } = string.Empty;
+    public ICollection<User> Users { get; set; } = new List<User>();
+}
+
+public class User
+{
+    public int UserId { get; set; }
+    public int RoleId { get; set; }
+    public string Email { get; set; } = string.Empty;
+    public string PasswordHash { get; set; } = string.Empty;
+    public bool IsActive { get; set; } = true;
+    public Role Role { get; set; } = null!;
+    public Developer? Developer { get; set; }
+}
+
+public class Developer
+{
+    public int DeveloperId { get; set; }
+    public int UserId { get; set; }
+    public string EmployeeCode { get; set; } = string.Empty;
+    public string OnboardingStatus { get; set; } = "Pending";
+    public User User { get; set; } = null!;
+    public ICollection<DeveloperProject> DeveloperProjects { get; set; } = new List<DeveloperProject>();
+    public ICollection<Device> Devices { get; set; } = new List<Device>();
+    public ICollection<AIPlan> AIPlans { get; set; } = new List<AIPlan>();
+}
+
+public class Project
+{
+    public int ProjectId { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public string Description { get; set; } = string.Empty;
+    public string Instructions { get; set; } = string.Empty;
+    public ICollection<DeveloperProject> DeveloperProjects { get; set; } = new List<DeveloperProject>();
+    public ICollection<Repository> Repositories { get; set; } = new List<Repository>();
+    public ICollection<SoftwareRequirement> SoftwareRequirements { get; set; } = new List<SoftwareRequirement>();
+    public ICollection<AIPlan> AIPlans { get; set; } = new List<AIPlan>();
+}
+
+public class DeveloperProject
+{
+    public int DeveloperId { get; set; }
+    public int ProjectId { get; set; }
+    public DateTime AssignedOn { get; set; } = DateTime.UtcNow;
+    public Developer Developer { get; set; } = null!;
+    public Project Project { get; set; } = null!;
+}
+
+public class Repository
+{
+    public int RepositoryId { get; set; }
+    public int ProjectId { get; set; }
+    public string Url { get; set; } = string.Empty;
+    public Project Project { get; set; } = null!;
+}
+
+public class SoftwareRequirement
+{
+    public int RequirementId { get; set; }
+    public int ProjectId { get; set; }
+    public string SoftwareName { get; set; } = string.Empty;
+    public string RequiredVersion { get; set; } = string.Empty;
+    public string VersionRule { get; set; } = "Minimum";
+    public string ApprovedSource { get; set; } = string.Empty;
+    public Project Project { get; set; } = null!;
+}
+
+public class Device
+{
+    public int DeviceId { get; set; }
+    public int DeveloperId { get; set; }
+    public string MachineName { get; set; } = string.Empty;
+    public string OperatingSystem { get; set; } = string.Empty;
+    public string Status { get; set; } = "Pending";
+    public Developer Developer { get; set; } = null!;
+    public ICollection<AgentConnection> AgentConnections { get; set; } = new List<AgentConnection>();
+    public ICollection<EnvironmentScan> EnvironmentScans { get; set; } = new List<EnvironmentScan>();
+    public ICollection<TaskExecutionLog> TaskExecutionLogs { get; set; } = new List<TaskExecutionLog>();
+}
+
+public class AgentConnection
+{
+    public int ConnectionId { get; set; }
+    public int DeviceId { get; set; }
+    public DateTime LastHeartbeat { get; set; } = DateTime.UtcNow;
+    public string Status { get; set; } = "Disconnected";
+    public Device Device { get; set; } = null!;
+}
+
+public class EnvironmentScan
+{
+    public int ScanId { get; set; }
+    public int DeviceId { get; set; }
+    public DateTime ScannedAt { get; set; } = DateTime.UtcNow;
+    public string OsInfo { get; set; } = string.Empty;
+    public Device Device { get; set; } = null!;
+    public ICollection<InstalledSoftware> InstalledSoftware { get; set; } = new List<InstalledSoftware>();
+    public ICollection<AIPlan> AIPlans { get; set; } = new List<AIPlan>();
+}
+
+public class InstalledSoftware
+{
+    public int InstalledSoftwareId { get; set; }
+    public int ScanId { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public string Version { get; set; } = string.Empty;
+    public string Status { get; set; } = "Installed";
+    public EnvironmentScan Scan { get; set; } = null!;
+}
+
+public class AIPlan
+{
+    public int PlanId { get; set; }
+    public int ProjectId { get; set; }
+    public int DeveloperId { get; set; }
+    public int ScanId { get; set; }
+    public string Summary { get; set; } = string.Empty;
+    public Project Project { get; set; } = null!;
+    public Developer Developer { get; set; } = null!;
+    public EnvironmentScan Scan { get; set; } = null!;
+    public ICollection<OnboardingTask> Tasks { get; set; } = new List<OnboardingTask>();
+}
+
+public class OnboardingTask
+{
+    public int TaskId { get; set; }
+    public int PlanId { get; set; }
+    public string ActionType { get; set; } = string.Empty;
+    public string Description { get; set; } = string.Empty;
+    public string Status { get; set; } = "Pending";
+    public AIPlan Plan { get; set; } = null!;
+    public TaskApproval? Approval { get; set; }
+    public ICollection<TaskExecutionLog> ExecutionLogs { get; set; } = new List<TaskExecutionLog>();
+}
+
+public class TaskApproval
+{
+    public int ApprovalId { get; set; }
+    public int TaskId { get; set; }
+    public int DeveloperId { get; set; }
+    public string Decision { get; set; } = string.Empty;
+    public DateTime DecidedAt { get; set; } = DateTime.UtcNow;
+    public OnboardingTask Task { get; set; } = null!;
+    public Developer Developer { get; set; } = null!;
+}
+
+public class TaskExecutionLog
+{
+    public int LogId { get; set; }
+    public int TaskId { get; set; }
+    public int DeviceId { get; set; }
+    public string Result { get; set; } = string.Empty;
+    public string? ErrorText { get; set; }
+    public DateTime StartedAt { get; set; }
+    public DateTime? CompletedAt { get; set; }
+    public OnboardingTask Task { get; set; } = null!;
+    public Device Device { get; set; } = null!;
+}
