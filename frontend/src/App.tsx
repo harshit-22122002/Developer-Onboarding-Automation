@@ -1,0 +1,63 @@
+import type { ComponentType } from 'react'
+import { Navigate, Route, Routes } from 'react-router-dom'
+import { RedirectIfAuthenticated, RequireAuth } from './auth'
+import AccountPage from './pages/AccountPage'
+import AdminDashboard from './pages/AdminDashboard'
+import DeveloperDashboard from './pages/DeveloperDashboard'
+import DevelopersPage from './pages/DevelopersPage'
+import DevicesPage from './pages/DevicesPage'
+import EnvironmentPage from './pages/EnvironmentPage'
+import HistoryPage from './pages/HistoryPage'
+import LoginPage from './pages/LoginPage'
+import MyProjectsPage from './pages/MyProjectsPage'
+import ProjectDetailPage from './pages/ProjectDetailPage'
+import ProjectsPage from './pages/ProjectsPage'
+import RegisterPage from './pages/RegisterPage'
+import SetupPlanPage from './pages/SetupPlanPage'
+import TaskDetailPage from './pages/TaskDetailPage'
+import TasksPage from './pages/TasksPage'
+import type { Role } from './types'
+import './App.css'
+
+type RouteEntry = [path: string, component: ComponentType]
+
+const PUBLIC_ROUTES: RouteEntry[] = [['/', LoginPage], ['/register', RegisterPage]]
+
+const ROLE_ROUTES: Record<Role, RouteEntry[]> = {
+  Admin: [
+    ['/admin', AdminDashboard],
+    ['/admin/developers', DevelopersPage],
+    ['/admin/projects', ProjectsPage],
+    ['/admin/projects/:id', ProjectDetailPage],
+    ['/admin/devices', DevicesPage],
+    ['/admin/tasks', TasksPage],
+    ['/admin/tasks/:id', TaskDetailPage],
+    ['/admin/history', HistoryPage],
+    ['/admin/account', AccountPage],
+  ],
+  Developer: [
+    ['/developer', DeveloperDashboard],
+    ['/developer/projects', MyProjectsPage],
+    ['/developer/agent', DevicesPage],
+    ['/developer/environment', EnvironmentPage],
+    ['/developer/plan', SetupPlanPage],
+    ['/developer/progress', TasksPage],
+    ['/developer/tasks/:id', TaskDetailPage],
+    ['/developer/history', HistoryPage],
+    ['/developer/account', AccountPage],
+  ],
+}
+
+export default function App() {
+  return (
+    <Routes>
+      {PUBLIC_ROUTES.map(([path, PublicPage]) => (
+        <Route key={path} path={path} element={<RedirectIfAuthenticated><PublicPage /></RedirectIfAuthenticated>} />
+      ))}
+      {(Object.keys(ROLE_ROUTES) as Role[]).flatMap((role) => ROLE_ROUTES[role].map(([path, RolePage]) => (
+        <Route key={path} path={path} element={<RequireAuth role={role}><RolePage /></RequireAuth>} />
+      )))}
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
+  )
+}

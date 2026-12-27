@@ -2,49 +2,139 @@
 
 AI-powered developer environment setup and management system.
 
-## Initial setup
+Administrators define projects, repositories and software requirements. A Local Agent on the developer's Windows computer scans it, the backend (with Google Gemini for explanations) builds a setup plan, the developer approves each task, and the agent executes only the approved, allowlisted operations.
 
-This branch scaffolds the application from the project specification.
+## Projects
 
-- `src/DeveloperOnboarding.Api` — ASP.NET Core Web API, EF Core, JWT
-- `src/DeveloperOnboarding.Agent` — .NET Worker Service Local Agent
-- `frontend` — React dashboard
-- `diagram` — UML, ER diagram, and UI prototype
+| Path | Contents |
+| --- | --- |
+| `src/DeveloperOnboarding.Api` | ASP.NET Core 8 Web API, EF Core (SQL Server), JWT and device authentication, Gemini `AIService` |
+| `src/DeveloperOnboarding.Agent` | .NET Worker Service Local Agent with predefined PowerShell scripts |
+| `src/DeveloperOnboarding.Shared` | Agent contracts, approved software catalog, validation rules |
+| `frontend` | React dashboard for administrators and developers |
+| `tests/DeveloperOnboarding.Tests` | Unit and integration tests |
+| `postman` | Postman collection for the REST API |
+| `diagram` | UML, ER diagram and UI prototype |
+
+## Prerequisites
+
+Windows 10/11, .NET 8 SDK, Node.js 20 or newer, SQL Server LocalDB, Git, and winget (for software installation).
 
 ## Run locally
 
-1. Start the API:
+1. Create a local signing key once. It is stored in .NET user secrets, outside the repository.
 
-```bash
-dotnet run --project src/DeveloperOnboarding.Api --launch-profile https
+```powershell
+$bytes = New-Object byte[] 64
+$rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+$rng.GetBytes($bytes)
+$rng.Dispose()
+dotnet user-secrets set "Jwt:Key" ([Convert]::ToBase64String($bytes)) --project src/DeveloperOnboarding.Api
 ```
 
-2. Start the frontend:
+2. Start the API. The database `DeveloperOnboardingPlatform` is created and migrated on first start.
 
-```bash
+```powershell
+dotnet run --project src/DeveloperOnboarding.Api --launch-profile http
+```
+
+3. Start the frontend and open `http://localhost:5173`.
+
+```powershell
 cd frontend
 npm install
 npm run dev
 ```
 
-3. Open `http://localhost:5173`.
-
-Seeded accounts:
+4. Sign in. In Development these accounts and a sample project are seeded:
 
 - Admin: `admin@company.local` / `Admin#2026`
 - Developer: `dev2041@company.local` / `Dev#2026`
 
-The API uses SQL Server LocalDB and creates `DeveloperOnboarding` on first start.
+Swagger UI is available at `http://localhost:5003/swagger`.
 
-## Authentication and authorization
+## Gemini API key (optional)
 
-- Sign in with JWT. Protected API routes require `Authorization: Bearer <token>`.
-- Roles: `Admin` and `Developer`.
-- Public routes: `/api/health`, `/api/auth/login`, `/api/auth/register`.
-- Registration creates a Developer account only. Admin accounts are seeded.
-- Developers can read only projects assigned to them.
-- Admin-only routes include `/api/developers` and `/api/dashboard/admin`.
-- Use `GET /api/auth/me` to restore the current session.
+```powershell
+dotnet user-secrets set "Gemini:ApiKey" "<your key>" --project src/DeveloperOnboarding.Api
+```
+
+The model is set by `Gemini:Model` (default `gemini-3.5-flash-lite`). A busy or rate-limited model is tried three times. Without a key, or when a response fails validation, rule-based summaries and error advice are used and the screen shows `Source: Rules`.
+
+## Connect the Local Agent
+
+1. Sign in as a developer, open **Agent connection** and generate a pairing code (single use, 10 minutes).
+2. Run the agent on the developer's computer:
+
+```powershell
+dotnet run --project src/DeveloperOnboarding.Agent -- --pair <CODE>
+```
+
+`dotnet run` uses the Development environment, where **`Agent:DryRun` is `true`**: the computer is scanned but approved tasks are only reported as `Skipped`. To let it really install, clone and configure, turn dry run off:
+
+```powershell
+dotnet run --project src/DeveloperOnboarding.Agent -- --Agent:DryRun=false
+```
+
+| Setting | Meaning |
+| --- | --- |
+| `Agent:ServerUrl` | Backend address. HTTPS is required except for localhost. |
+| `Agent:DryRun` | Report tasks as skipped without changing anything. |
+| `Agent:WorkspaceRoot` | Clone destination. Default `%USERPROFILE%\DevOnboarding`. |
+| `Agent:DataDirectory` | Device credential (DPAPI encrypted) and unsent results. Default `%LOCALAPPDATA%\DevOnboardingAgent`. |
+
+`--unpair` removes the stored credential.
+
+## Safety model
+
+- Executable tasks come only from the backend's comparison of a scan with project requirements. Gemini writes explanations; it cannot add tasks or change parameters.
+- The agent accepts data, not commands. Package identifiers come from its own catalog, repository URLs and branches are validated, and files stay inside the workspace folder.
+- A task runs only after the developer approves its current parameters, and is handed out once.
+- Installers that need administrator rights show their own Windows (UAC) prompt. Approval in the dashboard does not grant administrator access.
+- `InstallDependencies` for npm runs the package install scripts of the assigned repository, so only add repositories you trust.
+
+## Known limitations
+
+- Replacing a newer Node.js with an older one (for example 22 to 20) is not automated: its installer refuses. The plan says so and the task fails with that reason; uninstall the newer version first.
+- Python versions are installed side by side and found through the `py` launcher.
+- The agent runs as a console application; it is not packaged as a Windows service or installer.
+- Sign out removes the token in the browser; an issued JWT stays valid until it expires.
+
+## Tests
+
+```powershell
+dotnet test
+cd frontend; npm run build
+```
+
+Integration tests create a temporary LocalDB database and drop it afterwards. Import `postman/DeveloperOnboarding.postman_collection.json` to test the API by hand.
+
+## Production
+
+```powershell
+dotnet publish src/DeveloperOnboarding.Api -c Release -o publish/api
+dotnet publish src/DeveloperOnboarding.Agent -c Release -o publish/agent
+```
+
+The API package includes the React app, so one site serves both. Development settings are left out of both packages.
+
+| Setting (environment variable) | Purpose |
+| --- | --- |
+| `ConnectionStrings__DefaultConnection` | SQL Server. Migrations run at startup, so the account needs schema rights. |
+| `Jwt__Key` | Token signing key, 32 bytes or more. The API will not start without it. |
+| `Seed__AdminEmail`, `Seed__AdminPassword` | First start only. The password must satisfy the password rule. |
+| `Registration__AllowedEmailDomains__0` | Company domain allowed to self-register, for example `yourcompany.com`. Empty disables self-registration. The address is not verified. |
+| `Gemini__ApiKey` | Optional. |
+| `ForwardedHeaders__KnownProxies__0` | IP address of a reverse proxy that is not on the same machine. |
+| `Cors__Origins__0` | Only if the website is hosted on a different origin. |
+
+Demo accounts and projects are seeded only in Development. Serve everything over HTTPS, either at the reverse proxy or with a Kestrel certificate. `GET /api/health` returns 503 when the database is unreachable. Set `Agent:ServerUrl` in the agent's `appsettings.json` to the HTTPS address.
+
+Passwords need at least 8 characters with an upper-case letter, a lower-case letter, a number and a symbol. Signed-in users change theirs under **Change password**.
+
+### Not yet covered
+
+HTTPS certificate and hosting setup, CI/CD, backups, file or central logging, token revocation before expiry, list pagination, and an installer or Windows service for the agent.
 
 ## Design artifacts
 

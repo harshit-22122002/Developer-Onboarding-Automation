@@ -1,88 +1,113 @@
-using DeveloperOnboarding.Api.Data;
 using DeveloperOnboarding.Api.DTOs;
 using DeveloperOnboarding.Api.Entities;
 using DeveloperOnboarding.Api.Services;
+using DeveloperOnboarding.Shared;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 
 namespace DeveloperOnboarding.Api.Controllers;
 
 [ApiController]
-[Authorize]
-[Route("api/projects")]
+[Route("api")]
 public class ProjectsController : ControllerBase
 {
-    private readonly AppDbContext _db;
-    private readonly CurrentUser _currentUser;
+    private readonly ProjectService _projects;
+    private readonly RequirementService _requirements;
+    private readonly OnboardingProgressService _progress;
 
-    public ProjectsController(AppDbContext db, CurrentUser currentUser)
+    public ProjectsController(ProjectService projects, RequirementService requirements, OnboardingProgressService progress)
     {
-        _db = db;
-        _currentUser = currentUser;
+        _projects = projects;
+        _requirements = requirements;
+        _progress = progress;
     }
 
-    [HttpGet]
-    public async Task<ActionResult<IEnumerable<ProjectDto>>> GetAll()
-    {
-        var query = await AccessibleProjectsAsync();
-        var projects = await query
-            .OrderBy(item => item.Name)
-            .Select(item => new ProjectDto(item.ProjectId, item.Name, item.Description, item.Instructions))
-            .ToListAsync();
+    [HttpGet("projects")]
+    public async Task<ActionResult<List<ProjectDto>>> GetAll() => Ok(await _projects.GetAllAsync());
 
-        return Ok(projects);
+    [HttpGet("projects/{id:int}")]
+    public async Task<ActionResult<ProjectDetailDto>> GetById(int id) => Ok(await _projects.GetDetailAsync(id));
+
+    [Authorize(Roles = RoleNames.Admin)]
+    [HttpPost("projects")]
+    public async Task<ActionResult<ProjectDetailDto>> Create(SaveProjectRequest request)
+    {
+        var project = await _projects.CreateAsync(request);
+        return CreatedAtAction(nameof(GetById), new { id = project.ProjectId }, project);
     }
 
-    [HttpGet("{id:int}")]
-    public async Task<ActionResult<ProjectDto>> GetById(int id)
-    {
-        var query = await AccessibleProjectsAsync();
-        var project = await query.FirstOrDefaultAsync(item => item.ProjectId == id);
-        if (project is null)
-        {
-            return NotFound(new { message = "Project was not found or is not assigned to this account." });
-        }
+    [Authorize(Roles = RoleNames.Admin)]
+    [HttpPut("projects/{id:int}")]
+    public async Task<ActionResult<ProjectDetailDto>> Update(int id, SaveProjectRequest request) =>
+        Ok(await _projects.UpdateAsync(id, request));
 
-        return Ok(new ProjectDto(project.ProjectId, project.Name, project.Description, project.Instructions));
+    [Authorize(Roles = RoleNames.Admin)]
+    [HttpDelete("projects/{id:int}")]
+    public async Task<IActionResult> Delete(int id) => Ok(new { message = await _projects.DeleteAsync(id) });
+
+    [Authorize(Roles = RoleNames.Admin)]
+    [HttpPost("projects/{id:int}/developers/{developerId:int}")]
+    public async Task<IActionResult> Assign(int id, int developerId)
+    {
+        await _projects.AssignAsync(id, developerId);
+        await _progress.RefreshAsync(developerId);
+        return Ok(new { message = "Developer assigned." });
     }
 
-    [Authorize(Roles = "Admin")]
-    [HttpPost]
-    public async Task<ActionResult<ProjectDto>> Create(ProjectDto request)
+    [Authorize(Roles = RoleNames.Admin)]
+    [HttpDelete("projects/{id:int}/developers/{developerId:int}")]
+    public async Task<IActionResult> Unassign(int id, int developerId)
     {
-        if (string.IsNullOrWhiteSpace(request.Name))
-        {
-            return BadRequest(new { message = "Project name is required." });
-        }
-
-        var project = new Project
-        {
-            Name = request.Name.Trim(),
-            Description = request.Description,
-            Instructions = request.Instructions
-        };
-        _db.Projects.Add(project);
-        await _db.SaveChangesAsync();
-
-        return CreatedAtAction(nameof(GetById), new { id = project.ProjectId },
-            new ProjectDto(project.ProjectId, project.Name, project.Description, project.Instructions));
+        await _projects.UnassignAsync(id, developerId);
+        await _progress.RefreshAsync(developerId);
+        return Ok(new { message = "Developer removed from the project." });
     }
 
-    private async Task<IQueryable<Project>> AccessibleProjectsAsync()
+    [Authorize(Roles = RoleNames.Admin)]
+    [HttpPost("projects/{id:int}/repositories")]
+    public async Task<ActionResult<RepositoryDto>> AddRepository(int id, SaveRepositoryRequest request) =>
+        Ok(await _projects.AddRepositoryAsync(id, request));
+
+    [Authorize(Roles = RoleNames.Admin)]
+    [HttpPut("repositories/{id:int}")]
+    public async Task<ActionResult<RepositoryDto>> UpdateRepository(int id, SaveRepositoryRequest request) =>
+        Ok(await _projects.UpdateRepositoryAsync(id, request));
+
+    [Authorize(Roles = RoleNames.Admin)]
+    [HttpDelete("repositories/{id:int}")]
+    public async Task<IActionResult> DeleteRepository(int id)
     {
-        if (_currentUser.IsAdmin)
-        {
-            return _db.Projects;
-        }
-
-        var developerId = await _currentUser.GetDeveloperIdAsync();
-        if (developerId is int assignedDeveloperId)
-        {
-            return _db.Projects.Where(project =>
-                project.DeveloperProjects.Any(assignment => assignment.DeveloperId == assignedDeveloperId));
-        }
-
-        return _db.Projects.Where(_ => false);
+        await _projects.DeleteRepositoryAsync(id);
+        return Ok(new { message = "Repository removed." });
     }
+
+    [HttpGet("projects/{id:int}/requirements")]
+    public async Task<ActionResult<List<RequirementDto>>> GetRequirements(int id) => Ok(await _requirements.GetAsync(id));
+
+    [Authorize(Roles = RoleNames.Admin)]
+    [HttpPost("projects/{id:int}/requirements")]
+    public async Task<ActionResult<RequirementDto>> AddRequirement(int id, SaveRequirementRequest request) =>
+        Ok(await _requirements.AddAsync(id, request));
+
+    [Authorize(Roles = RoleNames.Admin)]
+    [HttpPut("requirements/{id:int}")]
+    public async Task<ActionResult<RequirementDto>> UpdateRequirement(int id, SaveRequirementRequest request) =>
+        Ok(await _requirements.UpdateAsync(id, request));
+
+    [Authorize(Roles = RoleNames.Admin)]
+    [HttpDelete("requirements/{id:int}")]
+    public async Task<IActionResult> DeleteRequirement(int id)
+    {
+        await _requirements.DeleteAsync(id);
+        return Ok(new { message = "Requirement removed." });
+    }
+
+    [HttpGet("catalog")]
+    public IActionResult Catalog() => Ok(new
+    {
+        software = SoftwareCatalog.Software.Select(item => new { item.Key, item.Name, item.ApprovedSource }),
+        settings = SoftwareCatalog.Settings,
+        versionRules = VersionRules.All,
+        dependencyTypes = DependencyTypes.All
+    });
 }

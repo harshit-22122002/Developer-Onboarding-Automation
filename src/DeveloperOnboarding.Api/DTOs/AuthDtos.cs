@@ -4,28 +4,34 @@ namespace DeveloperOnboarding.Api.DTOs;
 
 public class LoginRequest
 {
-    [Required, EmailAddress]
+    [Required, EmailAddress, StringLength(256)]
     public string Email { get; set; } = string.Empty;
 
-    [Required, MinLength(8)]
+    [Required, StringLength(100)]
     public string Password { get; set; } = string.Empty;
 }
 
 public class RegisterRequest
 {
-    [Required, EmailAddress]
+    [Required, EmailAddress, StringLength(256)]
     public string Email { get; set; } = string.Empty;
 
-    [Required, MinLength(8)]
+    [Required, StringLength(100, MinimumLength = 8)]
     public string Password { get; set; } = string.Empty;
 
-    public string? EmployeeCode { get; set; }
+    [StringLength(150)]
+    public string? FullName { get; set; }
+}
+
+public class ChangePasswordRequest
+{
+    [Required, StringLength(100)]
+    public string CurrentPassword { get; set; } = string.Empty;
+
+    [Required, StringLength(100, MinimumLength = 8)]
+    public string NewPassword { get; set; } = string.Empty;
 }
 
 public record AuthResponse(string Token, string Email, string Role, int UserId, int? DeveloperId);
 
 public record CurrentUserResponse(string Email, string Role, int UserId, int? DeveloperId, bool IsActive);
-
-public record DeveloperDto(int DeveloperId, string Email, string EmployeeCode, string OnboardingStatus, bool IsActive);
-
-public record ProjectDto(int ProjectId, string Name, string Description, string Instructions);

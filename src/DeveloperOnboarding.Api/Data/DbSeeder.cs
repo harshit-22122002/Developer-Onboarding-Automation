@@ -1,92 +1,130 @@
 using DeveloperOnboarding.Api.Entities;
+using DeveloperOnboarding.Api.Security;
+using DeveloperOnboarding.Shared;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
 namespace DeveloperOnboarding.Api.Data;
 
+/// <summary>
+/// Creates the roles and the first admin. Demo accounts and projects are only added in Development
+/// when Seed:DemoData is true.
+/// </summary>
 public static class DbSeeder
 {
-    public static async Task SeedAsync(AppDbContext db)
-    {
-        await db.Database.EnsureCreatedAsync();
+    private const string DemoDeveloperEmail = "dev2041@company.local";
+    private const string DemoAdminEmail = "admin@company.local";
 
-        if (!await db.Roles.AnyAsync())
+    public static async Task SeedAsync(AppDbContext db, IConfiguration configuration, IHostEnvironment environment)
+    {
+        await db.Database.MigrateAsync();
+
+        var seedDemoData = environment.IsDevelopment() && configuration.GetValue<bool>("Seed:DemoData");
+        var adminEmail = configuration["Seed:AdminEmail"]?.Trim().ToLowerInvariant();
+        var adminPassword = configuration["Seed:AdminPassword"];
+        if (!environment.IsDevelopment() && adminEmail == DemoAdminEmail)
         {
-            await SeedCoreDataAsync(db);
+            throw new InvalidOperationException("The demo admin account can only be seeded in Development. Set Seed:AdminEmail to a different address.");
         }
 
-        if (!await db.Projects.AnyAsync(item => item.Name == "Internal Tools"))
+        var adminRole = await EnsureRoleAsync(db, RoleNames.Admin);
+        var developerRole = await EnsureRoleAsync(db, RoleNames.Developer);
+
+        if (!string.IsNullOrWhiteSpace(adminEmail)
+            && !string.IsNullOrWhiteSpace(adminPassword)
+            && !await db.Users.AnyAsync(item => item.RoleId == adminRole.RoleId))
         {
-            db.Projects.Add(new Project
+            if (!PasswordPolicy.IsStrong(adminPassword))
             {
-                Name = "Internal Tools",
-                Description = "Sample project that is not assigned to the seeded developer.",
-                Instructions = "This project is reserved for assigned-project access checks."
-            });
+                throw new InvalidOperationException($"Seed:AdminPassword is too weak. {PasswordPolicy.Requirement}");
+            }
+
+            db.Users.Add(CreateUser(adminEmail, adminPassword, adminRole));
             await db.SaveChangesAsync();
+        }
+
+        if (seedDemoData && !await db.Projects.AnyAsync()
+            && !await db.Users.AnyAsync(item => item.Email == DemoDeveloperEmail))
+        {
+            await SeedDemoDataAsync(db, developerRole);
         }
     }
 
-    private static async Task SeedCoreDataAsync(AppDbContext db)
+    private static async Task<Role> EnsureRoleAsync(AppDbContext db, string name)
     {
-
-        var adminRole = new Role { RoleName = "Admin" };
-        var developerRole = new Role { RoleName = "Developer" };
-        db.Roles.AddRange(adminRole, developerRole);
-        await db.SaveChangesAsync();
-
-        var hasher = new PasswordHasher<User>();
-        var admin = new User
+        var role = await db.Roles.FirstOrDefaultAsync(item => item.RoleName == name);
+        if (role is null)
         {
-            Email = "admin@company.local",
-            RoleId = adminRole.RoleId,
-            IsActive = true
-        };
-        admin.PasswordHash = hasher.HashPassword(admin, "Admin#2026");
+            role = new Role { RoleName = name };
+            db.Roles.Add(role);
+            await db.SaveChangesAsync();
+        }
 
-        var developerUser = new User
-        {
-            Email = "dev2041@company.local",
-            RoleId = developerRole.RoleId,
-            IsActive = true
-        };
-        developerUser.PasswordHash = hasher.HashPassword(developerUser, "Dev#2026");
+        return role;
+    }
 
-        db.Users.AddRange(admin, developerUser);
-        await db.SaveChangesAsync();
+    private static User CreateUser(string email, string password, Role role)
+    {
+        var user = new User { Email = email, RoleId = role.RoleId, IsActive = true };
+        user.PasswordHash = new PasswordHasher<User>().HashPassword(user, password);
+        return user;
+    }
 
+    private static async Task SeedDemoDataAsync(AppDbContext db, Role developerRole)
+    {
         var developer = new Developer
         {
-            UserId = developerUser.UserId,
-            EmployeeCode = "DEV-2041",
-            OnboardingStatus = "Pending"
+            User = CreateUser(DemoDeveloperEmail, "Dev#2026", developerRole),
+            FullName = "Demo Developer",
+            EmployeeCode = "DEV-2041"
         };
-        db.Developers.Add(developer);
 
-        var project = new Project
+        var payments = new Project
         {
             Name = "Payments API",
             Description = "Sample onboarding project",
-            Instructions = "Use Node.js 20.x, .NET SDK 8.0, and Git."
+            Instructions = "Use Node.js 20.x, .NET SDK 8.0, and Git. Clone the repository and restore dependencies.",
+            SoftwareRequirements =
+            {
+                Requirement(SoftwareCatalog.NodeJs, "20.x", VersionRules.Exact),
+                Requirement(SoftwareCatalog.DotNetSdk, "8.0", VersionRules.Minimum),
+                Requirement(SoftwareCatalog.Git, "Latest approved", VersionRules.Latest),
+                Requirement(SoftwareCatalog.VsCode, "Latest approved", VersionRules.Latest)
+            },
+            Repositories =
+            {
+                new Repository
+                {
+                    Name = "sample-api",
+                    Url = "https://github.com/octocat/Hello-World.git",
+                    Branch = "master",
+                    DependencyType = DependencyTypes.None
+                }
+            }
         };
-        db.Projects.Add(project);
-        await db.SaveChangesAsync();
 
-        db.DeveloperProjects.Add(new DeveloperProject
+        db.Developers.Add(developer);
+        db.Projects.Add(payments);
+        db.Projects.Add(new Project
         {
-            DeveloperId = developer.DeveloperId,
-            ProjectId = project.ProjectId
+            Name = "Internal Tools",
+            Description = "Sample project that is not assigned to the demo developer.",
+            Instructions = "Used to check assigned-project access."
         });
-        db.Repositories.Add(new Repository
-        {
-            ProjectId = project.ProjectId,
-            Url = "https://git.company.local/payments-api"
-        });
-        db.SoftwareRequirements.AddRange(
-            new SoftwareRequirement { ProjectId = project.ProjectId, SoftwareName = "Node.js", RequiredVersion = "20.x", VersionRule = "Exact major", ApprovedSource = "nodejs.org LTS" },
-            new SoftwareRequirement { ProjectId = project.ProjectId, SoftwareName = ".NET SDK", RequiredVersion = "8.0", VersionRule = "Minimum", ApprovedSource = "Microsoft download" },
-            new SoftwareRequirement { ProjectId = project.ProjectId, SoftwareName = "Git", RequiredVersion = "Latest approved", VersionRule = "Minimum", ApprovedSource = "Git for Windows" }
-        );
+        db.DeveloperProjects.Add(new DeveloperProject { Developer = developer, Project = payments });
         await db.SaveChangesAsync();
+    }
+
+    private static SoftwareRequirement Requirement(string key, string version, string rule)
+    {
+        var software = SoftwareCatalog.FindSoftware(key)!;
+        return new SoftwareRequirement
+        {
+            SoftwareKey = software.Key,
+            SoftwareName = software.Name,
+            RequiredVersion = version,
+            VersionRule = rule,
+            ApprovedSource = software.ApprovedSource
+        };
     }
 }

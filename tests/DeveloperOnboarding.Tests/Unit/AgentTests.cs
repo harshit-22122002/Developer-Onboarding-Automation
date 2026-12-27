@@ -1,0 +1,187 @@
+using DeveloperOnboarding.Agent;
+using DeveloperOnboarding.Agent.Execution;
+using DeveloperOnboarding.Agent.Scanning;
+using DeveloperOnboarding.Shared;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+
+namespace DeveloperOnboarding.Tests.Unit;
+
+public class AgentTests
+{
+    private static AgentTask Task(string action, string? software = null, string? version = null, string? rule = null,
+        string? url = null, string? branch = null, string? project = null, string? repository = null, string? setting = null) =>
+        new(1, action, "Test task", software, version, rule, url, branch, project, repository, null, setting, null);
+
+    [Fact]
+    public void Unknown_actions_and_software_are_refused()
+    {
+        Assert.NotNull(TaskValidator.Validate(Task("RunCommand")));
+        Assert.NotNull(TaskValidator.Validate(Task(TaskActions.InstallSoftware, "malware", "1.0", VersionRules.Minimum)));
+        Assert.NotNull(TaskValidator.Validate(Task(TaskActions.ConfigureSetting, setting: "registry.anything")));
+        Assert.Null(TaskValidator.Validate(Task(TaskActions.InstallSoftware, SoftwareCatalog.Git, "1.0", VersionRules.Latest)));
+    }
+
+    [Fact]
+    public void Clone_tasks_cannot_escape_the_workspace()
+    {
+        const string url = "https://github.com/a/b.git";
+        Assert.NotNull(TaskValidator.Validate(Task(TaskActions.CloneRepository, url: url, branch: "main", project: "..", repository: "b")));
+        Assert.Throws<InvalidOperationException>(() => new Workspace(Path.GetTempPath()).Resolve("a", @"..\..\Windows"));
+    }
+
+    [Fact]
+    public void Dotnet_sdk_list_yields_every_version()
+    {
+        var versions = VersionDetector.Parse(SoftwareCatalog.FindSoftware(SoftwareCatalog.DotNetSdk)!,
+            "8.0.428 [C:\\Program Files\\dotnet\\sdk]\r\n9.0.311 [C:\\Program Files\\dotnet\\sdk]");
+
+        Assert.Equal(new[] { "8.0.428", "9.0.311" }, versions);
+    }
+
+    [Theory]
+    [InlineData("http://localhost:5003", true)]
+    [InlineData("https://onboarding.company.com", true)]
+    [InlineData("http://onboarding.company.com", false)]
+    public void Device_keys_are_only_sent_over_secure_connections(string url, bool expected)
+    {
+        Assert.Equal(expected, AgentOptions.IsSecureServerUrl(url));
+    }
+
+    [Fact]
+    public async Task Dry_run_changes_nothing()
+    {
+        var scripts = new FakeScripts();
+        var executor = Executor(scripts, new FakeDetector(), dryRun: true);
+
+        var result = await executor.ExecuteAsync(Task(TaskActions.InstallSoftware, SoftwareCatalog.Git, "1.0", VersionRules.Latest), default);
+
+        Assert.Equal(TaskStates.Skipped, result.Status);
+        Assert.Empty(scripts.Calls);
+    }
+
+    [Fact]
+    public async Task Install_is_completed_only_when_the_version_is_detected_afterwards()
+    {
+        var detector = new FakeDetector();
+        var scripts = new FakeScripts { OnRun = () => detector.Versions.Add("20.11.1") };
+        var executor = Executor(scripts, detector);
+
+        var result = await executor.ExecuteAsync(Task(TaskActions.UpdateSoftware, SoftwareCatalog.NodeJs, "20.x", VersionRules.Exact), default);
+
+        Assert.Equal(TaskStates.Completed, result.Status);
+        Assert.Equal("20.11.1", result.DetectedVersion);
+        Assert.Equal("OpenJS.NodeJS.20", Assert.Single(scripts.Calls).Parameters["PackageId"]);
+    }
+
+    [Theory]
+    [InlineData(SoftwareCatalog.NodeJs, "", VersionRules.Latest, "OpenJS.NodeJS.LTS")]
+    [InlineData(SoftwareCatalog.DotNetSdk, "10.0", VersionRules.Minimum, "Microsoft.DotNet.SDK.10")]
+    [InlineData(SoftwareCatalog.Git, "2.50", VersionRules.Minimum, "Git.Git")]
+    [InlineData(SoftwareCatalog.Python, "3.12", VersionRules.Exact, "Python.Python.3.12")]
+    [InlineData(SoftwareCatalog.Python, "3.11.x", VersionRules.Minimum, "Python.Python.3.11")]
+    [InlineData(SoftwareCatalog.Python, "3.x", VersionRules.Exact, "Python.Python.3.13")]
+    [InlineData(SoftwareCatalog.Python, "", VersionRules.Latest, "Python.Python.3.13")]
+    public async Task Tasks_use_the_approved_package_for_the_required_version(
+        string software, string version, string rule, string packageId)
+    {
+        var scripts = new FakeScripts();
+
+        await Executor(scripts, new FakeDetector()).ExecuteAsync(Task(TaskActions.UpdateSoftware, software, version, rule), default);
+
+        Assert.Equal(packageId, Assert.Single(scripts.Calls).Parameters["PackageId"]);
+    }
+
+    [Fact]
+    public async Task A_newer_node_is_reported_instead_of_running_an_installer_that_would_refuse()
+    {
+        var detector = new FakeDetector();
+        detector.Versions.Add("22.18.0");
+        var scripts = new FakeScripts();
+
+        var result = await Executor(scripts, detector).ExecuteAsync(
+            Task(TaskActions.UpdateSoftware, SoftwareCatalog.NodeJs, "20.x", VersionRules.Exact), default);
+
+        Assert.Equal(TaskStates.Failed, result.Status);
+        Assert.Contains("Uninstall Node.js", result.Error);
+        Assert.Empty(scripts.Calls);
+    }
+
+    [Theory]
+    [InlineData(SoftwareCatalog.Git, "2.45", VersionRules.Exact, "2.45")]
+    [InlineData(SoftwareCatalog.NodeJs, "20.x", VersionRules.Exact, "20")]
+    [InlineData(SoftwareCatalog.Git, "2.45", VersionRules.Minimum, null)]
+    public async Task An_exact_requirement_asks_the_installer_for_that_version(
+        string software, string version, string rule, string? expected)
+    {
+        var scripts = new FakeScripts();
+
+        await Executor(scripts, new FakeDetector()).ExecuteAsync(Task(TaskActions.InstallSoftware, software, version, rule), default);
+
+        Assert.Equal(expected, Assert.Single(scripts.Calls).Parameters.GetValueOrDefault("ExactVersion"));
+    }
+
+    [Theory]
+    [InlineData(@"C:\Program Files\MySQL\MySQL Server 8.0\bin\mysql.exe  Ver 8.0.44 for Win64 on x86_64", "8.0.44")]
+    [InlineData("mysql  Ver 14.14 Distrib 5.7.44, for Win64 (x86_64)", "5.7.44")]
+    public void Mysql_version_is_read_after_the_program_path(string output, string expected)
+    {
+        Assert.Equal(new[] { expected }, VersionDetector.Parse(SoftwareCatalog.FindSoftware(SoftwareCatalog.MySql)!, output));
+    }
+
+    [Fact]
+    public async Task A_background_process_holding_the_output_does_not_stall_the_agent()
+    {
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+
+        var result = await new ProcessRunner().RunAsync(Path.Combine(Environment.SystemDirectory, "cmd.exe"),
+            new[] { "/c", "echo done & start /b ping -n 30 127.0.0.1" }, TimeSpan.FromMinutes(1), default);
+
+        Assert.Contains("done", result.Output);
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(20), $"Took {watch.Elapsed}.");
+    }
+
+    [Fact]
+    public void Python_launcher_list_yields_every_interpreter()
+    {
+        var paths = VersionDetector.ParseLauncherPaths(
+            " -V:3.13 *        C:\\Python313\\python.exe\r\n -V:3.12          C:\\Users\\a b\\Python312\\python.exe\r\n");
+
+        Assert.Equal(new[] { @"C:\Python313\python.exe", @"C:\Users\a b\Python312\python.exe" }, paths);
+    }
+
+    [Fact]
+    public async Task Install_fails_when_nothing_is_detected()
+    {
+        var executor = Executor(new FakeScripts(), new FakeDetector());
+
+        var result = await executor.ExecuteAsync(Task(TaskActions.InstallSoftware, SoftwareCatalog.Git, "1.0", VersionRules.Latest), default);
+
+        Assert.Equal(TaskStates.Failed, result.Status);
+    }
+
+    private static AutomationExecutor Executor(FakeScripts scripts, FakeDetector detector, bool dryRun = false) =>
+        new(scripts, detector, new EnvironmentScanner(detector), Options.Create(new AgentOptions { DryRun = dryRun }),
+            NullLogger<AutomationExecutor>.Instance);
+
+    private sealed class FakeScripts : IScriptRunner
+    {
+        public List<(AgentScript Script, IReadOnlyDictionary<string, string> Parameters)> Calls { get; } = new();
+        public Action? OnRun { get; init; }
+
+        public Task<ProcessResult> RunAsync(AgentScript script, IReadOnlyDictionary<string, string> parameters, CancellationToken cancellationToken)
+        {
+            Calls.Add((script, parameters));
+            OnRun?.Invoke();
+            return System.Threading.Tasks.Task.FromResult(new ProcessResult(0, "done", string.Empty));
+        }
+    }
+
+    private sealed class FakeDetector : IVersionDetector
+    {
+        public List<string> Versions { get; } = new();
+
+        public Task<IReadOnlyList<string>> DetectAsync(SoftwareDefinition software, CancellationToken cancellationToken) =>
+            System.Threading.Tasks.Task.FromResult<IReadOnlyList<string>>(Versions.ToList());
+    }
+}

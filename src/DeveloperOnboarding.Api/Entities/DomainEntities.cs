@@ -1,4 +1,13 @@
+using DeveloperOnboarding.Shared;
+
 namespace DeveloperOnboarding.Api.Entities;
+
+public static class RoleNames
+{
+    public const string Admin = "Admin";
+    public const string Developer = "Developer";
+    public const string Agent = "Agent";
+}
 
 public class Role
 {
@@ -14,16 +23,22 @@ public class User
     public string Email { get; set; } = string.Empty;
     public string PasswordHash { get; set; } = string.Empty;
     public bool IsActive { get; set; } = true;
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public Role Role { get; set; } = null!;
     public Developer? Developer { get; set; }
 }
 
 public class Developer
 {
+    public const string Pending = "Pending";
+    public const string InProgress = "InProgress";
+    public const string Completed = "Completed";
+
     public int DeveloperId { get; set; }
     public int UserId { get; set; }
+    public string FullName { get; set; } = string.Empty;
     public string EmployeeCode { get; set; } = string.Empty;
-    public string OnboardingStatus { get; set; } = "Pending";
+    public string OnboardingStatus { get; set; } = Pending;
     public User User { get; set; } = null!;
     public ICollection<DeveloperProject> DeveloperProjects { get; set; } = new List<DeveloperProject>();
     public ICollection<Device> Devices { get; set; } = new List<Device>();
@@ -36,6 +51,8 @@ public class Project
     public string Name { get; set; } = string.Empty;
     public string Description { get; set; } = string.Empty;
     public string Instructions { get; set; } = string.Empty;
+    public bool IsArchived { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public ICollection<DeveloperProject> DeveloperProjects { get; set; } = new List<DeveloperProject>();
     public ICollection<Repository> Repositories { get; set; } = new List<Repository>();
     public ICollection<SoftwareRequirement> SoftwareRequirements { get; set; } = new List<SoftwareRequirement>();
@@ -55,19 +72,39 @@ public class Repository
 {
     public int RepositoryId { get; set; }
     public int ProjectId { get; set; }
+    public string Name { get; set; } = string.Empty;
     public string Url { get; set; } = string.Empty;
+    public string Branch { get; set; } = "main";
+    public string DependencyType { get; set; } = DependencyTypes.None;
     public Project Project { get; set; } = null!;
 }
 
+/// <summary>A project requirement: either software from the catalog or an allowlisted environment setting.</summary>
 public class SoftwareRequirement
 {
+    public const string SoftwareCategory = "Software";
+    public const string SettingCategory = "Setting";
+
     public int RequirementId { get; set; }
     public int ProjectId { get; set; }
+    public string Category { get; set; } = SoftwareCategory;
+    public string SoftwareKey { get; set; } = string.Empty;
     public string SoftwareName { get; set; } = string.Empty;
     public string RequiredVersion { get; set; } = string.Empty;
-    public string VersionRule { get; set; } = "Minimum";
+    public string VersionRule { get; set; } = VersionRules.Minimum;
     public string ApprovedSource { get; set; } = string.Empty;
     public Project Project { get; set; } = null!;
+}
+
+public class PairingCode
+{
+    public int PairingCodeId { get; set; }
+    public int DeveloperId { get; set; }
+    public string CodeHash { get; set; } = string.Empty;
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public DateTime ExpiresAt { get; set; }
+    public DateTime? UsedAt { get; set; }
+    public Developer Developer { get; set; } = null!;
 }
 
 public class Device
@@ -76,19 +113,25 @@ public class Device
     public int DeveloperId { get; set; }
     public string MachineName { get; set; } = string.Empty;
     public string OperatingSystem { get; set; } = string.Empty;
-    public string Status { get; set; } = "Pending";
+    public string SecretHash { get; set; } = string.Empty;
+    public DateTime RegisteredAt { get; set; } = DateTime.UtcNow;
+    public DateTime? RevokedAt { get; set; }
+    public DateTime? ScanRequestedAt { get; set; }
     public Developer Developer { get; set; } = null!;
-    public ICollection<AgentConnection> AgentConnections { get; set; } = new List<AgentConnection>();
+    public AgentConnection? Connection { get; set; }
     public ICollection<EnvironmentScan> EnvironmentScans { get; set; } = new List<EnvironmentScan>();
-    public ICollection<TaskExecutionLog> TaskExecutionLogs { get; set; } = new List<TaskExecutionLog>();
 }
 
 public class AgentConnection
 {
+    /// <summary>A device is shown as connected while its last heartbeat is newer than this.</summary>
+    public static readonly TimeSpan HeartbeatTimeout = TimeSpan.FromMinutes(2);
+
     public int ConnectionId { get; set; }
     public int DeviceId { get; set; }
+    public DateTime ConnectedAt { get; set; } = DateTime.UtcNow;
     public DateTime LastHeartbeat { get; set; } = DateTime.UtcNow;
-    public string Status { get; set; } = "Disconnected";
+    public string AgentVersion { get; set; } = string.Empty;
     public Device Device { get; set; } = null!;
 }
 
@@ -97,29 +140,36 @@ public class EnvironmentScan
     public int ScanId { get; set; }
     public int DeviceId { get; set; }
     public DateTime ScannedAt { get; set; } = DateTime.UtcNow;
+    public string MachineName { get; set; } = string.Empty;
     public string OsInfo { get; set; } = string.Empty;
     public Device Device { get; set; } = null!;
     public ICollection<InstalledSoftware> InstalledSoftware { get; set; } = new List<InstalledSoftware>();
-    public ICollection<AIPlan> AIPlans { get; set; } = new List<AIPlan>();
 }
 
 public class InstalledSoftware
 {
     public int InstalledSoftwareId { get; set; }
     public int ScanId { get; set; }
+    public string SoftwareKey { get; set; } = string.Empty;
     public string Name { get; set; } = string.Empty;
     public string Version { get; set; } = string.Empty;
-    public string Status { get; set; } = "Installed";
+    public string Status { get; set; } = SoftwareStatuses.Installed;
     public EnvironmentScan Scan { get; set; } = null!;
 }
 
 public class AIPlan
 {
+    public const string Active = "Active";
+    public const string Superseded = "Superseded";
+
     public int PlanId { get; set; }
     public int ProjectId { get; set; }
     public int DeveloperId { get; set; }
     public int ScanId { get; set; }
     public string Summary { get; set; } = string.Empty;
+    public string Source { get; set; } = string.Empty;
+    public string Status { get; set; } = Active;
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public Project Project { get; set; } = null!;
     public Developer Developer { get; set; } = null!;
     public EnvironmentScan Scan { get; set; } = null!;
@@ -130,20 +180,46 @@ public class OnboardingTask
 {
     public int TaskId { get; set; }
     public int PlanId { get; set; }
+    public int Sequence { get; set; }
     public string ActionType { get; set; } = string.Empty;
+    public string Title { get; set; } = string.Empty;
     public string Description { get; set; } = string.Empty;
-    public string Status { get; set; } = "Pending";
+    public string Reason { get; set; } = string.Empty;
+    public string? SoftwareKey { get; set; }
+    public string? CurrentVersion { get; set; }
+    public string? TargetVersion { get; set; }
+    public string? VersionRule { get; set; }
+    public int? RepositoryId { get; set; }
+    public string? RepositoryUrl { get; set; }
+    public string? Branch { get; set; }
+    public string? DependencyType { get; set; }
+    public string? SettingKey { get; set; }
+    public string Status { get; set; } = TaskStates.Pending;
+
+    /// <summary>Hash of the executable parameters. Approvals only count while it matches.</summary>
+    public string ParametersHash { get; set; } = string.Empty;
+
+    /// <summary>Comma separated sequence numbers that must not be blocked before this task can run.</summary>
+    public string DependsOn { get; set; } = string.Empty;
+
+    public DateTime? StartedAt { get; set; }
+    public DateTime? CompletedAt { get; set; }
     public AIPlan Plan { get; set; } = null!;
-    public TaskApproval? Approval { get; set; }
+    public ICollection<TaskApproval> Approvals { get; set; } = new List<TaskApproval>();
     public ICollection<TaskExecutionLog> ExecutionLogs { get; set; } = new List<TaskExecutionLog>();
 }
 
 public class TaskApproval
 {
+    public const string Approve = "Approved";
+    public const string Reject = "Rejected";
+
     public int ApprovalId { get; set; }
     public int TaskId { get; set; }
     public int DeveloperId { get; set; }
     public string Decision { get; set; } = string.Empty;
+    public string ParametersHash { get; set; } = string.Empty;
+    public string? Comment { get; set; }
     public DateTime DecidedAt { get; set; } = DateTime.UtcNow;
     public OnboardingTask Task { get; set; } = null!;
     public Developer Developer { get; set; } = null!;
@@ -155,9 +231,14 @@ public class TaskExecutionLog
     public int TaskId { get; set; }
     public int DeviceId { get; set; }
     public string Result { get; set; } = string.Empty;
+    public string Output { get; set; } = string.Empty;
     public string? ErrorText { get; set; }
+    public int? ExitCode { get; set; }
     public DateTime StartedAt { get; set; }
     public DateTime? CompletedAt { get; set; }
+    public string? AnalysisCause { get; set; }
+    public string? AnalysisSteps { get; set; }
+    public string? AnalysisSource { get; set; }
     public OnboardingTask Task { get; set; } = null!;
     public Device Device { get; set; } = null!;
 }

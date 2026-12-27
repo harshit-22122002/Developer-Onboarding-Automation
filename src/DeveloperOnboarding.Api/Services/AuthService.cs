@@ -1,6 +1,8 @@
-using DeveloperOnboarding.Api.Data;
+using DeveloperOnboarding.Api.Common;
 using DeveloperOnboarding.Api.DTOs;
 using DeveloperOnboarding.Api.Entities;
+using DeveloperOnboarding.Api.Repositories;
+using DeveloperOnboarding.Api.Security;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
@@ -8,106 +10,85 @@ namespace DeveloperOnboarding.Api.Services;
 
 public class AuthService
 {
-    private readonly AppDbContext _db;
+    private readonly IRepository<User> _users;
+    private readonly DeveloperService _developerService;
     private readonly JwtTokenService _jwtTokenService;
+    private readonly ILogger<AuthService> _logger;
+    private readonly RegistrationPolicy _registration;
     private readonly PasswordHasher<User> _passwordHasher = new();
 
-    public AuthService(AppDbContext db, JwtTokenService jwtTokenService)
+    public AuthService(
+        IRepository<User> users,
+        DeveloperService developerService,
+        JwtTokenService jwtTokenService,
+        RegistrationPolicy registration,
+        ILogger<AuthService> logger)
     {
-        _db = db;
+        _users = users;
+        _developerService = developerService;
         _jwtTokenService = jwtTokenService;
+        _registration = registration;
+        _logger = logger;
+    }
+
+    public async Task ChangePasswordAsync(int userId, ChangePasswordRequest request)
+    {
+        var user = await _users.Query().FirstOrDefaultAsync(item => item.UserId == userId && item.IsActive)
+            ?? throw AppException.NotFound("Account was not found.");
+        if (_passwordHasher.VerifyHashedPassword(user, user.PasswordHash, request.CurrentPassword) == PasswordVerificationResult.Failed)
+        {
+            // 400 rather than 401, which the dashboard treats as an expired session.
+            throw AppException.BadRequest("Current password is incorrect.");
+        }
+
+        PasswordPolicy.Ensure(request.NewPassword);
+        if (request.NewPassword == request.CurrentPassword)
+        {
+            throw AppException.BadRequest("Choose a password different from the current one.");
+        }
+
+        user.PasswordHash = _passwordHasher.HashPassword(user, request.NewPassword);
+        await _users.SaveAsync();
+        _logger.LogInformation("Password changed for user {UserId}", userId);
     }
 
     public async Task<AuthResponse?> LoginAsync(LoginRequest request)
     {
-        var email = NormalizeEmail(request.Email);
-        var user = await FindUserAsync(email);
+        var email = request.Email.Trim().ToLowerInvariant();
+        var user = await FindUserAsync(item => item.Email == email);
 
-        if (user is null || !user.IsActive)
+        if (user is null || !user.IsActive
+            || _passwordHasher.VerifyHashedPassword(user, user.PasswordHash, request.Password) == PasswordVerificationResult.Failed)
         {
-            return null;
-        }
-
-        var result = _passwordHasher.VerifyHashedPassword(user, user.PasswordHash, request.Password);
-        if (result == PasswordVerificationResult.Failed)
-        {
+            _logger.LogWarning("Failed sign-in attempt");
             return null;
         }
 
         return ToAuthResponse(user);
     }
 
+    /// <summary>Public registration only creates Developer accounts.</summary>
     public async Task<AuthResponse> RegisterDeveloperAsync(RegisterRequest request)
     {
-        var email = NormalizeEmail(request.Email);
-        var role = await _db.Roles.FirstOrDefaultAsync(item => item.RoleName == "Developer")
-            ?? throw new InvalidOperationException("Developer role was not found.");
-
-        if (await _db.Users.AnyAsync(item => item.Email == email))
-        {
-            throw new InvalidOperationException("Email is already registered.");
-        }
-
-        if (!string.IsNullOrWhiteSpace(request.EmployeeCode)
-            && await _db.Developers.AnyAsync(item => item.EmployeeCode == request.EmployeeCode.Trim()))
-        {
-            throw new InvalidOperationException("Employee code is already in use.");
-        }
-
-        var user = new User
-        {
-            Email = email,
-            RoleId = role.RoleId,
-            IsActive = true
-        };
-        user.PasswordHash = _passwordHasher.HashPassword(user, request.Password);
-        _db.Users.Add(user);
-        await _db.SaveChangesAsync();
-
-        _db.Developers.Add(new Developer
-        {
-            UserId = user.UserId,
-            EmployeeCode = string.IsNullOrWhiteSpace(request.EmployeeCode) ? $"DEV-{user.UserId:0000}" : request.EmployeeCode.Trim(),
-            OnboardingStatus = "Pending"
-        });
-        await _db.SaveChangesAsync();
-
-        user = await FindUserAsync(email) ?? throw new InvalidOperationException("Registered user could not be loaded.");
-        return ToAuthResponse(user);
+        _registration.Ensure(request.Email);
+        var created = await _developerService.CreateAccountAsync(request.Email, request.Password, request.FullName, employeeCode: null);
+        return ToAuthResponse((await FindUserAsync(item => item.UserId == created.UserId))!);
     }
 
     public async Task<CurrentUserResponse?> GetCurrentUserAsync(int userId)
     {
-        var user = await _db.Users
+        var user = await FindUserAsync(item => item.UserId == userId);
+        return user is null || !user.IsActive
+            ? null
+            : new CurrentUserResponse(user.Email, user.Role.RoleName, user.UserId, user.Developer?.DeveloperId, user.IsActive);
+    }
+
+    private Task<User?> FindUserAsync(System.Linq.Expressions.Expression<Func<User, bool>> predicate) =>
+        _users.Query()
             .Include(item => item.Role)
             .Include(item => item.Developer)
-            .FirstOrDefaultAsync(item => item.UserId == userId);
+            .FirstOrDefaultAsync(predicate);
 
-        if (user is null || !user.IsActive)
-        {
-            return null;
-        }
-
-        return new CurrentUserResponse(user.Email, user.Role.RoleName, user.UserId, user.Developer?.DeveloperId, user.IsActive);
-    }
-
-    private Task<User?> FindUserAsync(string email)
-    {
-        return _db.Users
-            .Include(item => item.Role)
-            .Include(item => item.Developer)
-            .FirstOrDefaultAsync(item => item.Email == email);
-    }
-
-    private AuthResponse ToAuthResponse(User user)
-    {
-        return new AuthResponse(
-            _jwtTokenService.CreateToken(user),
-            user.Email,
-            user.Role.RoleName,
-            user.UserId,
-            user.Developer?.DeveloperId);
-    }
-
-    private static string NormalizeEmail(string email) => email.Trim().ToLowerInvariant();
+    private AuthResponse ToAuthResponse(User user) =>
+        new(_jwtTokenService.CreateToken(user), user.Email, user.Role.RoleName, user.UserId, user.Developer?.DeveloperId);
 }

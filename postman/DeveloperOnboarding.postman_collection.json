@@ -1,0 +1,144 @@
+{
+  "info": {
+    "name": "Developer Onboarding Automation",
+    "description": "Run the folders top to bottom. Login and registration requests save tokens and ids into collection variables.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{adminToken}}", "type": "string" }] },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:5003" },
+    { "key": "adminToken", "value": "" },
+    { "key": "developerToken", "value": "" },
+    { "key": "projectId", "value": "1" },
+    { "key": "developerId", "value": "1" },
+    { "key": "requirementId", "value": "1" },
+    { "key": "repositoryId", "value": "1" },
+    { "key": "pairingCode", "value": "" },
+    { "key": "deviceId", "value": "" },
+    { "key": "deviceKey", "value": "" },
+    { "key": "taskId", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "1. Authentication",
+      "item": [
+        {
+          "name": "Health",
+          "request": { "auth": { "type": "noauth" }, "method": "GET", "url": "{{baseUrl}}/api/health" }
+        },
+        {
+          "name": "Login as admin",
+          "event": [{ "listen": "test", "script": { "exec": ["pm.collectionVariables.set('adminToken', pm.response.json().token);"] } }],
+          "request": { "auth": { "type": "noauth" }, "method": "POST", "url": "{{baseUrl}}/api/auth/login", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{ \"email\": \"admin@company.local\", \"password\": \"Admin#2026\" }" } }
+        },
+        {
+          "name": "Login as developer",
+          "event": [{ "listen": "test", "script": { "exec": ["pm.collectionVariables.set('developerToken', pm.response.json().token);"] } }],
+          "request": { "auth": { "type": "noauth" }, "method": "POST", "url": "{{baseUrl}}/api/auth/login", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{ \"email\": \"dev2041@company.local\", \"password\": \"Dev#2026\" }" } }
+        },
+        {
+          "name": "Register developer",
+          "request": { "auth": { "type": "noauth" }, "method": "POST", "url": "{{baseUrl}}/api/auth/register", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{ \"email\": \"new.dev@company.local\", \"password\": \"NewDev#2026\", \"fullName\": \"New Developer\" }" } }
+        },
+        { "name": "Current user", "request": { "method": "GET", "url": "{{baseUrl}}/api/auth/me" } },
+        { "name": "Change password", "request": { "method": "POST", "url": "{{baseUrl}}/api/auth/change-password", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{ \"currentPassword\": \"Admin#2026\", \"newPassword\": \"Admin#2027\" }" } } },
+        { "name": "Logout", "request": { "method": "POST", "url": "{{baseUrl}}/api/auth/logout" } }
+      ]
+    },
+    {
+      "name": "2. Admin - developers",
+      "item": [
+        { "name": "List developers", "request": { "method": "GET", "url": "{{baseUrl}}/api/developers" } },
+        { "name": "Get developer", "request": { "method": "GET", "url": "{{baseUrl}}/api/developers/{{developerId}}" } },
+        {
+          "name": "Create developer",
+          "event": [{ "listen": "test", "script": { "exec": ["pm.collectionVariables.set('developerId', pm.response.json().developerId);"] } }],
+          "request": { "method": "POST", "url": "{{baseUrl}}/api/developers", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{ \"email\": \"postman.dev@company.local\", \"password\": \"Postman#2026\", \"fullName\": \"Postman Developer\", \"projectIds\": [{{projectId}}] }" } }
+        },
+        { "name": "Update developer", "request": { "method": "PUT", "url": "{{baseUrl}}/api/developers/{{developerId}}", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{ \"email\": \"postman.dev@company.local\", \"fullName\": \"Updated Name\", \"employeeCode\": \"DEV-9001\", \"isActive\": true }" } } },
+        { "name": "Delete developer", "request": { "method": "DELETE", "url": "{{baseUrl}}/api/developers/{{developerId}}" } }
+      ]
+    },
+    {
+      "name": "3. Admin - projects",
+      "item": [
+        { "name": "List projects", "request": { "method": "GET", "url": "{{baseUrl}}/api/projects" } },
+        {
+          "name": "Create project",
+          "event": [{ "listen": "test", "script": { "exec": ["pm.collectionVariables.set('projectId', pm.response.json().projectId);"] } }],
+          "request": { "method": "POST", "url": "{{baseUrl}}/api/projects", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{ \"name\": \"Postman Project\", \"description\": \"Created from Postman\", \"instructions\": \"Follow the setup plan.\" }" } }
+        },
+        { "name": "Get project", "request": { "method": "GET", "url": "{{baseUrl}}/api/projects/{{projectId}}" } },
+        { "name": "Update project", "request": { "method": "PUT", "url": "{{baseUrl}}/api/projects/{{projectId}}", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{ \"name\": \"Postman Project\", \"description\": \"Updated\" }" } } },
+        { "name": "Assign developer", "request": { "method": "POST", "url": "{{baseUrl}}/api/projects/{{projectId}}/developers/{{developerId}}" } },
+        { "name": "Unassign developer", "request": { "method": "DELETE", "url": "{{baseUrl}}/api/projects/{{projectId}}/developers/{{developerId}}" } },
+        { "name": "Catalog", "request": { "method": "GET", "url": "{{baseUrl}}/api/catalog" } },
+        {
+          "name": "Add requirement",
+          "event": [{ "listen": "test", "script": { "exec": ["pm.collectionVariables.set('requirementId', pm.response.json().requirementId);"] } }],
+          "request": { "method": "POST", "url": "{{baseUrl}}/api/projects/{{projectId}}/requirements", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{ \"softwareKey\": \"nodejs\", \"requiredVersion\": \"20.x\", \"versionRule\": \"Exact\" }" } }
+        },
+        { "name": "List requirements", "request": { "method": "GET", "url": "{{baseUrl}}/api/projects/{{projectId}}/requirements" } },
+        { "name": "Update requirement", "request": { "method": "PUT", "url": "{{baseUrl}}/api/requirements/{{requirementId}}", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{ \"softwareKey\": \"nodejs\", \"requiredVersion\": \"22.x\", \"versionRule\": \"Exact\" }" } } },
+        { "name": "Delete requirement", "request": { "method": "DELETE", "url": "{{baseUrl}}/api/requirements/{{requirementId}}" } },
+        {
+          "name": "Add repository",
+          "event": [{ "listen": "test", "script": { "exec": ["pm.collectionVariables.set('repositoryId', pm.response.json().repositoryId);"] } }],
+          "request": { "method": "POST", "url": "{{baseUrl}}/api/projects/{{projectId}}/repositories", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{ \"name\": \"hello-world\", \"url\": \"https://github.com/octocat/Hello-World.git\", \"branch\": \"master\", \"dependencyType\": \"None\" }" } }
+        },
+        { "name": "Delete repository", "request": { "method": "DELETE", "url": "{{baseUrl}}/api/repositories/{{repositoryId}}" } },
+        { "name": "Admin dashboard", "request": { "method": "GET", "url": "{{baseUrl}}/api/dashboard/admin" } }
+      ]
+    },
+    {
+      "name": "4. Device and agent",
+      "item": [
+        {
+          "name": "Generate pairing code (developer)",
+          "event": [{ "listen": "test", "script": { "exec": ["pm.collectionVariables.set('pairingCode', pm.response.json().code);"] } }],
+          "request": { "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{developerToken}}", "type": "string" }] }, "method": "POST", "url": "{{baseUrl}}/api/agent/pairing-code" }
+        },
+        {
+          "name": "Register agent",
+          "event": [{ "listen": "test", "script": { "exec": ["pm.collectionVariables.set('deviceId', pm.response.json().deviceId);", "pm.collectionVariables.set('deviceKey', pm.response.json().deviceKey);"] } }],
+          "request": { "auth": { "type": "noauth" }, "method": "POST", "url": "{{baseUrl}}/api/agent/register", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{ \"pairingCode\": \"{{pairingCode}}\", \"machineName\": \"POSTMAN-PC\", \"operatingSystem\": \"Windows 11\", \"agentVersion\": \"1.0.0\" }" } }
+        },
+        { "name": "Heartbeat", "request": { "auth": { "type": "noauth" }, "method": "POST", "url": "{{baseUrl}}/api/agent/heartbeat", "header": [{ "key": "Content-Type", "value": "application/json" }, { "key": "X-Device-Id", "value": "{{deviceId}}" }, { "key": "X-Device-Key", "value": "{{deviceKey}}" }], "body": { "mode": "raw", "raw": "{ \"agentVersion\": \"1.0.0\" }" } } },
+        { "name": "Upload scan", "request": { "auth": { "type": "noauth" }, "method": "POST", "url": "{{baseUrl}}/api/agent/environment/scan", "header": [{ "key": "Content-Type", "value": "application/json" }, { "key": "X-Device-Id", "value": "{{deviceId}}" }, { "key": "X-Device-Key", "value": "{{deviceKey}}" }], "body": { "mode": "raw", "raw": "{ \"machineName\": \"POSTMAN-PC\", \"osInfo\": \"Windows 11\", \"software\": [ { \"key\": \"nodejs\", \"name\": \"Node.js\", \"version\": \"18.19.0\" }, { \"key\": \"git\", \"name\": \"Git\", \"version\": null } ] }" } } },
+        { "name": "List devices (developer)", "request": { "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{developerToken}}", "type": "string" }] }, "method": "GET", "url": "{{baseUrl}}/api/agent/devices" } },
+        { "name": "Latest scan", "request": { "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{developerToken}}", "type": "string" }] }, "method": "GET", "url": "{{baseUrl}}/api/environment/{{deviceId}}" } },
+        { "name": "Scan history", "request": { "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{developerToken}}", "type": "string" }] }, "method": "GET", "url": "{{baseUrl}}/api/environment/{{deviceId}}/history" } }
+      ]
+    },
+    {
+      "name": "5. AI plan and approval",
+      "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{developerToken}}", "type": "string" }] },
+      "item": [
+        { "name": "Analyse environment", "request": { "method": "POST", "url": "{{baseUrl}}/api/ai/analyze-environment", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{ \"deviceId\": {{deviceId}}, \"projectId\": 1 }" } } },
+        {
+          "name": "Generate plan",
+          "event": [{ "listen": "test", "script": { "exec": ["const tasks = pm.response.json().tasks;", "if (tasks.length) pm.collectionVariables.set('taskId', tasks[0].taskId);"] } }],
+          "request": { "method": "POST", "url": "{{baseUrl}}/api/ai/generate-plan", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{ \"deviceId\": {{deviceId}}, \"projectId\": 1 }" } }
+        },
+        { "name": "Pending approval", "request": { "method": "GET", "url": "{{baseUrl}}/api/tasks/pending-approval" } },
+        { "name": "Approve task", "request": { "method": "POST", "url": "{{baseUrl}}/api/tasks/{{taskId}}/approve", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{ \"comment\": \"Approved from Postman\" }" } } },
+        { "name": "Reject task", "request": { "method": "POST", "url": "{{baseUrl}}/api/tasks/{{taskId}}/reject", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{}" } } },
+        { "name": "Bulk decision", "request": { "method": "POST", "url": "{{baseUrl}}/api/tasks/bulk", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{ \"taskIds\": [{{taskId}}], \"decision\": \"Approved\" }" } } },
+        { "name": "Plans", "request": { "method": "GET", "url": "{{baseUrl}}/api/plans" } }
+      ]
+    },
+    {
+      "name": "6. Execution and logs",
+      "item": [
+        { "name": "Agent: next approved task", "request": { "auth": { "type": "noauth" }, "method": "GET", "url": "{{baseUrl}}/api/agent/tasks/next", "header": [{ "key": "X-Device-Id", "value": "{{deviceId}}" }, { "key": "X-Device-Key", "value": "{{deviceKey}}" }] } },
+        { "name": "Agent: submit result", "request": { "auth": { "type": "noauth" }, "method": "POST", "url": "{{baseUrl}}/api/agent/tasks/{{taskId}}/result", "header": [{ "key": "Content-Type", "value": "application/json" }, { "key": "X-Device-Id", "value": "{{deviceId}}" }, { "key": "X-Device-Key", "value": "{{deviceKey}}" }], "body": { "mode": "raw", "raw": "{ \"status\": \"Failed\", \"output\": \"winget install\", \"error\": \"Access is denied\", \"exitCode\": 1, \"startedAt\": \"2026-01-01T10:00:00Z\", \"completedAt\": \"2026-01-01T10:01:00Z\" }" } } },
+        { "name": "Task details", "request": { "method": "GET", "url": "{{baseUrl}}/api/tasks/{{taskId}}" } },
+        { "name": "Task logs", "request": { "method": "GET", "url": "{{baseUrl}}/api/tasks/{{taskId}}/logs" } },
+        { "name": "Analyse error", "request": { "method": "POST", "url": "{{baseUrl}}/api/ai/analyze-error", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{ \"taskId\": {{taskId}} }" } } },
+        { "name": "Retry task (developer)", "request": { "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{developerToken}}", "type": "string" }] }, "method": "POST", "url": "{{baseUrl}}/api/tasks/{{taskId}}/retry" } },
+        { "name": "History", "request": { "method": "GET", "url": "{{baseUrl}}/api/history" } },
+        { "name": "Disconnect device", "request": { "method": "POST", "url": "{{baseUrl}}/api/agent/disconnect", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{ \"deviceId\": {{deviceId}} }" } } }
+      ]
+    }
+  ]
+}

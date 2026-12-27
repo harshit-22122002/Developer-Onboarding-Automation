@@ -1,0 +1,39 @@
+using System.Text.RegularExpressions;
+
+namespace DeveloperOnboarding.Agent.Execution;
+
+/// <summary>Restricts file access to the onboarding workspace folder.</summary>
+public class Workspace
+{
+    private static readonly Regex FolderName = new(@"^[A-Za-z0-9_-]{1,60}$", RegexOptions.Compiled);
+    private readonly string _root;
+
+    public Workspace(string root)
+    {
+        _root = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar);
+    }
+
+    public static bool IsValidFolderName(string? name) => name is not null && FolderName.IsMatch(name);
+
+    public string Resolve(string? projectFolder, string? repositoryFolder)
+    {
+        if (!IsValidFolderName(projectFolder) || !IsValidFolderName(repositoryFolder))
+        {
+            throw new InvalidOperationException("Invalid project or repository folder name.");
+        }
+
+        var project = Path.Combine(_root, projectFolder!);
+        var repository = Path.Combine(project, repositoryFolder!);
+
+        // A junction or symbolic link inside the workspace could point anywhere on the disk.
+        foreach (var path in new[] { project, repository })
+        {
+            if (Directory.Exists(path) && new DirectoryInfo(path).Attributes.HasFlag(FileAttributes.ReparsePoint))
+            {
+                throw new InvalidOperationException($"{path} is a link and will not be used.");
+            }
+        }
+
+        return repository;
+    }
+}

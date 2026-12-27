@@ -1,9 +1,10 @@
-<Project Sdk="Microsoft.NET.Sdk.Web">
+﻿<Project Sdk="Microsoft.NET.Sdk.Web">
 
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <UserSecretsId>794a778e-5932-4d9f-9302-b646287c5427</UserSecretsId>
   </PropertyGroup>
 
   <ItemGroup>
@@ -16,5 +17,27 @@
     <PackageReference Include="Microsoft.Extensions.Identity.Core" Version="8.0.11" />
     <PackageReference Include="Swashbuckle.AspNetCore" Version="6.6.2" />
   </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\DeveloperOnboarding.Shared\DeveloperOnboarding.Shared.csproj" />
+  </ItemGroup>
+
+  <!-- Development settings hold demo credentials and are excluded from published packages. -->
+  <ItemGroup>
+    <Content Update="appsettings.Development.json" CopyToPublishDirectory="Never" />
+  </ItemGroup>
+
+  <!-- "dotnet publish" builds the React app into wwwroot. Pass -p:SkipFrontend=true to publish the API only. -->
+  <Target Name="PublishFrontend" AfterTargets="ComputeFilesToPublish" Condition="'$(SkipFrontend)' != 'true'">
+    <Exec WorkingDirectory="$(MSBuildProjectDirectory)\..\..\frontend" Command="npm ci" Condition="!Exists('$(MSBuildProjectDirectory)\..\..\frontend\node_modules')" />
+    <Exec WorkingDirectory="$(MSBuildProjectDirectory)\..\..\frontend" Command="npm run build" />
+    <ItemGroup>
+      <FrontendFiles Include="$(MSBuildProjectDirectory)\..\..\frontend\dist\**\*" />
+      <ResolvedFileToPublish Include="@(FrontendFiles->'%(FullPath)')">
+        <RelativePath>wwwroot\%(RecursiveDir)%(Filename)%(Extension)</RelativePath>
+        <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      </ResolvedFileToPublish>
+    </ItemGroup>
+  </Target>
 
 </Project>

@@ -1,17 +1,41 @@
+using System.Net;
+using System.Security.Claims;
 using System.Text;
+using System.Threading.RateLimiting;
+using DeveloperOnboarding.Api.Common;
+using DeveloperOnboarding.Api.Controllers;
 using DeveloperOnboarding.Api.Data;
+using DeveloperOnboarding.Api.Repositories;
+using DeveloperOnboarding.Api.Security;
 using DeveloperOnboarding.Api.Services;
+using DeveloperOnboarding.Api.Services.AI;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 
 var builder = WebApplication.CreateBuilder(args);
 
+builder.WebHost.ConfigureKestrel(options => options.AddServerHeader = false);
+
+// The client address is read from a reverse proxy only when the proxy is trusted: loopback by default,
+// plus any address listed in ForwardedHeaders:KnownProxies. Without this all users share one sign-in limit.
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    foreach (var proxy in builder.Configuration.GetSection("ForwardedHeaders:KnownProxies").Get<string[]>() ?? Array.Empty<string>())
+    {
+        options.KnownProxies.Add(IPAddress.Parse(proxy));
+    }
+});
 builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddHttpContextAccessor();
+builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
+builder.Services.AddProblemDetails();
 builder.Services.AddSwaggerGen(options =>
 {
     options.SwaggerDoc("v1", new OpenApiInfo { Title = "Developer Onboarding Automation API", Version = "v1" });
@@ -26,10 +50,7 @@ builder.Services.AddSwaggerGen(options =>
     options.AddSecurityRequirement(new OpenApiSecurityRequirement
     {
         {
-            new OpenApiSecurityScheme
-            {
-                Reference = new OpenApiReference { Type = ReferenceType.SecurityScheme, Id = "Bearer" }
-            },
+            new OpenApiSecurityScheme { Reference = new OpenApiReference { Type = ReferenceType.SecurityScheme, Id = "Bearer" } },
             Array.Empty<string>()
         }
     });
@@ -38,13 +59,42 @@ builder.Services.AddSwaggerGen(options =>
 builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection")));
 
+builder.Services.AddScoped(typeof(IRepository<>), typeof(EfRepository<>));
 builder.Services.AddScoped<JwtTokenService>();
-builder.Services.AddScoped<AuthService>();
+builder.Services.AddSingleton<RegistrationPolicy>();
 builder.Services.AddScoped<CurrentUser>();
-builder.Services.AddScoped<AIService>();
+builder.Services.AddScoped<AuthService>();
+builder.Services.AddScoped<DeveloperService>();
+builder.Services.AddScoped<ProjectService>();
+builder.Services.AddScoped<RequirementService>();
+builder.Services.AddScoped<DeviceService>();
+builder.Services.AddScoped<EnvironmentService>();
+builder.Services.AddScoped<PlanService>();
+builder.Services.AddScoped<TaskService>();
 builder.Services.AddScoped<AutomationManagementService>();
+builder.Services.AddScoped<OnboardingProgressService>();
+builder.Services.AddScoped<DashboardService>();
+builder.Services.AddScoped<AIService>();
+builder.Services.Configure<GeminiOptions>(builder.Configuration.GetSection("Gemini"));
+builder.Services.AddHttpClient<IGenerativeClient, GeminiClient>();
 
-var jwtKey = builder.Configuration["Jwt:Key"] ?? throw new InvalidOperationException("Jwt:Key is missing.");
+var jwtKey = builder.Configuration["Jwt:Key"];
+if (string.IsNullOrWhiteSpace(jwtKey) || Encoding.UTF8.GetByteCount(jwtKey) < 32)
+{
+    throw new InvalidOperationException("Set Jwt:Key (at least 32 bytes) using user secrets or the Jwt__Key environment variable.");
+}
+
+// These keys were previously committed to the repository and must never sign tokens again.
+string[] exposedJwtKeys =
+[
+    "ReplaceThisDevelopmentKeyWithALongerSecretValue123!",
+    "LocalDevelopmentOnlyKey-ReplaceOutsideDevelopment-0123456789"
+];
+if (exposedJwtKeys.Contains(jwtKey))
+{
+    throw new InvalidOperationException("Jwt:Key was previously published in the repository. Set a new key using user secrets or the Jwt__Key environment variable.");
+}
+
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
     {
@@ -58,65 +108,93 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             ValidIssuer = builder.Configuration["Jwt:Issuer"],
             ValidAudience = builder.Configuration["Jwt:Audience"],
             IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey)),
-            RoleClaimType = System.Security.Claims.ClaimTypes.Role,
-            NameClaimType = System.Security.Claims.ClaimTypes.NameIdentifier
+            RoleClaimType = ClaimTypes.Role,
+            NameClaimType = ClaimTypes.NameIdentifier
         };
         options.Events = new JwtBearerEvents
         {
+            // Deactivated accounts lose access immediately, even with an unexpired token.
+            OnTokenValidated = async context =>
+            {
+                var db = context.HttpContext.RequestServices.GetRequiredService<AppDbContext>();
+                if (!int.TryParse(context.Principal?.FindFirstValue(ClaimTypes.NameIdentifier), out var userId)
+                    || !await db.Users.AnyAsync(user => user.UserId == userId && user.IsActive))
+                {
+                    context.Fail("The account is not active.");
+                }
+            },
             OnChallenge = async context =>
             {
                 context.HandleResponse();
                 context.Response.StatusCode = StatusCodes.Status401Unauthorized;
-                context.Response.ContentType = "application/json";
                 await context.Response.WriteAsJsonAsync(new { message = "Authentication is required." });
             },
             OnForbidden = async context =>
             {
                 context.Response.StatusCode = StatusCodes.Status403Forbidden;
-                context.Response.ContentType = "application/json";
                 await context.Response.WriteAsJsonAsync(new { message = "You do not have permission to perform this action." });
             }
         };
-    });
+    })
+    .AddScheme<AuthenticationSchemeOptions, DeviceAuthenticationHandler>(DeviceAuthenticationHandler.SchemeName, _ => { });
 
+// Every endpoint requires a signed-in user unless it opts out.
 builder.Services.AddAuthorization(options =>
 {
-    options.FallbackPolicy = new AuthorizationPolicyBuilder()
-        .RequireAuthenticatedUser()
-        .Build();
-    options.AddPolicy("AdminOnly", policy => policy.RequireRole("Admin"));
-    options.AddPolicy("DeveloperOnly", policy => policy.RequireRole("Developer"));
+    options.FallbackPolicy = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build();
 });
 
-builder.Services.AddCors(options =>
+var permitsPerMinute = builder.Configuration.GetValue("RateLimiting:CredentialPermitsPerMinute", 10);
+builder.Services.AddRateLimiter(options =>
 {
-    options.AddPolicy("Frontend", policy =>
-        policy.WithOrigins("http://localhost:5173")
-            .AllowAnyHeader()
-            .AllowAnyMethod());
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.OnRejected = async (context, token) =>
+        await context.HttpContext.Response.WriteAsJsonAsync(new { message = "Too many attempts. Wait a minute and try again." }, token);
+    options.AddPolicy(RateLimits.Credentials, context => RateLimitPartition.GetFixedWindowLimiter(
+        context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = permitsPerMinute, Window = TimeSpan.FromMinutes(1) }));
 });
+
+var corsOrigins = builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ?? Array.Empty<string>();
+builder.Services.AddCors(options =>
+    options.AddPolicy("Frontend", policy => policy.WithOrigins(corsOrigins).AllowAnyHeader().AllowAnyMethod()));
 
 var app = builder.Build();
 
 using (var scope = app.Services.CreateScope())
 {
-    var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-    await DbSeeder.SeedAsync(db);
+    await DbSeeder.SeedAsync(scope.ServiceProvider.GetRequiredService<AppDbContext>(), app.Configuration, app.Environment);
 }
+
+app.UseForwardedHeaders();
+app.UseSecurityHeaders();
+app.UseMiddleware<RequestLoggingMiddleware>();
+app.UseExceptionHandler();
 
 if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();
     app.UseSwaggerUI();
 }
-
-if (!app.Environment.IsDevelopment())
+else
 {
+    app.UseHsts();
     app.UseHttpsRedirection();
 }
 
+// The published build carries the React app in wwwroot; in development Vite serves it instead.
+app.UseDefaultFiles();
+app.UseStaticFiles();
 app.UseCors("Frontend");
+app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
+// Unknown API paths stay 404 instead of returning the React page.
+app.Map("/api/{**path}", () => Results.NotFound(new { message = "Not found." })).AllowAnonymous();
+app.MapFallbackToFile("index.html").AllowAnonymous();
 app.Run();
+
+public partial class Program
+{
+}

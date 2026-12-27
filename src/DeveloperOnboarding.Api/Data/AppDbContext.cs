@@ -1,5 +1,6 @@
 using DeveloperOnboarding.Api.Entities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
 namespace DeveloperOnboarding.Api.Data;
 
@@ -16,6 +17,7 @@ public class AppDbContext : DbContext
     public DbSet<DeveloperProject> DeveloperProjects => Set<DeveloperProject>();
     public DbSet<Repository> Repositories => Set<Repository>();
     public DbSet<SoftwareRequirement> SoftwareRequirements => Set<SoftwareRequirement>();
+    public DbSet<PairingCode> PairingCodes => Set<PairingCode>();
     public DbSet<Device> Devices => Set<Device>();
     public DbSet<AgentConnection> AgentConnections => Set<AgentConnection>();
     public DbSet<EnvironmentScan> EnvironmentScans => Set<EnvironmentScan>();
@@ -25,75 +27,162 @@ public class AppDbContext : DbContext
     public DbSet<TaskApproval> TaskApprovals => Set<TaskApproval>();
     public DbSet<TaskExecutionLog> TaskExecutionLogs => Set<TaskExecutionLog>();
 
-    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    /// <summary>SQL Server drops the DateTime kind; every stored timestamp is UTC.</summary>
+    private sealed class UtcDateTimeConverter : ValueConverter<DateTime, DateTime>
     {
-        modelBuilder.Entity<Role>().HasKey(role => role.RoleId);
-        modelBuilder.Entity<User>().HasKey(user => user.UserId);
-        modelBuilder.Entity<Developer>().HasKey(developer => developer.DeveloperId);
-        modelBuilder.Entity<Project>().HasKey(project => project.ProjectId);
-        modelBuilder.Entity<DeveloperProject>().HasKey(item => new { item.DeveloperId, item.ProjectId });
-        modelBuilder.Entity<Repository>().HasKey(repository => repository.RepositoryId);
-        modelBuilder.Entity<SoftwareRequirement>().HasKey(requirement => requirement.RequirementId);
-        modelBuilder.Entity<Device>().HasKey(device => device.DeviceId);
-        modelBuilder.Entity<AgentConnection>().HasKey(connection => connection.ConnectionId);
-        modelBuilder.Entity<EnvironmentScan>().HasKey(scan => scan.ScanId);
-        modelBuilder.Entity<InstalledSoftware>().HasKey(item => item.InstalledSoftwareId);
-        modelBuilder.Entity<AIPlan>().HasKey(plan => plan.PlanId);
-        modelBuilder.Entity<OnboardingTask>().HasKey(task => task.TaskId);
-        modelBuilder.Entity<TaskApproval>().HasKey(approval => approval.ApprovalId);
-        modelBuilder.Entity<TaskExecutionLog>().HasKey(log => log.LogId);
+        public UtcDateTimeConverter()
+            : base(value => value, value => DateTime.SpecifyKind(value, DateTimeKind.Utc))
+        {
+        }
+    }
 
-        modelBuilder.Entity<User>()
-            .HasIndex(user => user.Email)
-            .IsUnique();
+    protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
+    {
+        configurationBuilder.Properties<DateTime>().HaveConversion<UtcDateTimeConverter>();
+    }
 
-        modelBuilder.Entity<User>()
-            .HasOne(user => user.Role)
-            .WithMany(role => role.Users)
-            .HasForeignKey(user => user.RoleId);
+    protected override void OnModelCreating(ModelBuilder model)
+    {
+        model.Entity<Role>(entity =>
+        {
+            entity.HasKey(item => item.RoleId);
+            entity.Property(item => item.RoleName).HasMaxLength(30);
+            entity.HasIndex(item => item.RoleName).IsUnique();
+        });
 
-        modelBuilder.Entity<Developer>()
-            .HasOne(developer => developer.User)
-            .WithOne(user => user.Developer)
-            .HasForeignKey<Developer>(developer => developer.UserId);
+        model.Entity<User>(entity =>
+        {
+            entity.HasKey(item => item.UserId);
+            entity.Property(item => item.Email).HasMaxLength(256);
+            entity.HasIndex(item => item.Email).IsUnique();
+            entity.HasOne(item => item.Role).WithMany(role => role.Users).HasForeignKey(item => item.RoleId).OnDelete(DeleteBehavior.Restrict);
+        });
 
-        modelBuilder.Entity<DeveloperProject>()
-            .HasOne(item => item.Developer)
-            .WithMany(developer => developer.DeveloperProjects)
-            .HasForeignKey(item => item.DeveloperId);
+        model.Entity<Developer>(entity =>
+        {
+            entity.HasKey(item => item.DeveloperId);
+            entity.Property(item => item.FullName).HasMaxLength(150);
+            entity.Property(item => item.EmployeeCode).HasMaxLength(30);
+            entity.Property(item => item.OnboardingStatus).HasMaxLength(30);
+            entity.HasIndex(item => item.EmployeeCode).IsUnique();
+            entity.HasOne(item => item.User).WithOne(user => user.Developer).HasForeignKey<Developer>(item => item.UserId);
+        });
 
-        modelBuilder.Entity<DeveloperProject>()
-            .HasOne(item => item.Project)
-            .WithMany(project => project.DeveloperProjects)
-            .HasForeignKey(item => item.ProjectId);
+        model.Entity<Project>(entity =>
+        {
+            entity.HasKey(item => item.ProjectId);
+            entity.Property(item => item.Name).HasMaxLength(150);
+            entity.Property(item => item.Description).HasMaxLength(1000);
+            entity.Property(item => item.Instructions).HasMaxLength(4000);
+        });
 
-        modelBuilder.Entity<OnboardingTask>()
-            .HasOne(task => task.Approval)
-            .WithOne(approval => approval.Task)
-            .HasForeignKey<TaskApproval>(approval => approval.TaskId);
+        model.Entity<DeveloperProject>(entity =>
+        {
+            entity.HasKey(item => new { item.DeveloperId, item.ProjectId });
+            entity.HasOne(item => item.Developer).WithMany(developer => developer.DeveloperProjects).HasForeignKey(item => item.DeveloperId);
+            entity.HasOne(item => item.Project).WithMany(project => project.DeveloperProjects).HasForeignKey(item => item.ProjectId);
+        });
 
-        modelBuilder.Entity<AIPlan>()
-            .HasOne(plan => plan.Developer)
-            .WithMany(developer => developer.AIPlans)
-            .HasForeignKey(plan => plan.DeveloperId)
-            .OnDelete(DeleteBehavior.Restrict);
+        model.Entity<Repository>(entity =>
+        {
+            entity.HasKey(item => item.RepositoryId);
+            entity.Property(item => item.Name).HasMaxLength(100);
+            entity.Property(item => item.Url).HasMaxLength(500);
+            entity.Property(item => item.Branch).HasMaxLength(100);
+            entity.Property(item => item.DependencyType).HasMaxLength(20);
+        });
 
-        modelBuilder.Entity<AIPlan>()
-            .HasOne(plan => plan.Scan)
-            .WithMany(scan => scan.AIPlans)
-            .HasForeignKey(plan => plan.ScanId)
-            .OnDelete(DeleteBehavior.Restrict);
+        model.Entity<SoftwareRequirement>(entity =>
+        {
+            entity.HasKey(item => item.RequirementId);
+            entity.Property(item => item.Category).HasMaxLength(20);
+            entity.Property(item => item.SoftwareKey).HasMaxLength(50);
+            entity.Property(item => item.SoftwareName).HasMaxLength(100);
+            entity.Property(item => item.RequiredVersion).HasMaxLength(30);
+            entity.Property(item => item.VersionRule).HasMaxLength(20);
+            entity.Property(item => item.ApprovedSource).HasMaxLength(200);
+            entity.HasIndex(item => new { item.ProjectId, item.SoftwareKey }).IsUnique();
+        });
 
-        modelBuilder.Entity<TaskApproval>()
-            .HasOne(approval => approval.Developer)
-            .WithMany()
-            .HasForeignKey(approval => approval.DeveloperId)
-            .OnDelete(DeleteBehavior.Restrict);
+        model.Entity<PairingCode>(entity =>
+        {
+            entity.HasKey(item => item.PairingCodeId);
+            entity.Property(item => item.CodeHash).HasMaxLength(64);
+            entity.HasIndex(item => item.CodeHash);
+            entity.HasOne(item => item.Developer).WithMany().HasForeignKey(item => item.DeveloperId);
+        });
 
-        modelBuilder.Entity<TaskExecutionLog>()
-            .HasOne(log => log.Device)
-            .WithMany(device => device.TaskExecutionLogs)
-            .HasForeignKey(log => log.DeviceId)
-            .OnDelete(DeleteBehavior.Restrict);
+        model.Entity<Device>(entity =>
+        {
+            entity.HasKey(item => item.DeviceId);
+            entity.Property(item => item.MachineName).HasMaxLength(100);
+            entity.Property(item => item.OperatingSystem).HasMaxLength(200);
+            entity.Property(item => item.SecretHash).HasMaxLength(64);
+            entity.HasOne(item => item.Developer).WithMany(developer => developer.Devices).HasForeignKey(item => item.DeveloperId);
+        });
+
+        model.Entity<AgentConnection>(entity =>
+        {
+            entity.HasKey(item => item.ConnectionId);
+            entity.Property(item => item.AgentVersion).HasMaxLength(30);
+            entity.HasOne(item => item.Device).WithOne(device => device.Connection).HasForeignKey<AgentConnection>(item => item.DeviceId);
+        });
+
+        model.Entity<EnvironmentScan>(entity =>
+        {
+            entity.HasKey(item => item.ScanId);
+            entity.Property(item => item.MachineName).HasMaxLength(100);
+            entity.Property(item => item.OsInfo).HasMaxLength(300);
+            entity.HasOne(item => item.Device).WithMany(device => device.EnvironmentScans).HasForeignKey(item => item.DeviceId);
+        });
+
+        model.Entity<InstalledSoftware>(entity =>
+        {
+            entity.HasKey(item => item.InstalledSoftwareId);
+            entity.Property(item => item.SoftwareKey).HasMaxLength(50);
+            entity.Property(item => item.Name).HasMaxLength(100);
+            entity.Property(item => item.Version).HasMaxLength(50);
+            entity.Property(item => item.Status).HasMaxLength(20);
+            entity.HasOne(item => item.Scan).WithMany(scan => scan.InstalledSoftware).HasForeignKey(item => item.ScanId);
+        });
+
+        model.Entity<AIPlan>(entity =>
+        {
+            entity.HasKey(item => item.PlanId);
+            entity.Property(item => item.Source).HasMaxLength(60);
+            entity.Property(item => item.Status).HasMaxLength(20);
+            entity.HasOne(item => item.Project).WithMany(project => project.AIPlans).HasForeignKey(item => item.ProjectId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(item => item.Developer).WithMany(developer => developer.AIPlans).HasForeignKey(item => item.DeveloperId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(item => item.Scan).WithMany().HasForeignKey(item => item.ScanId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        model.Entity<OnboardingTask>(entity =>
+        {
+            entity.HasKey(item => item.TaskId);
+            entity.Property(item => item.ActionType).HasMaxLength(40);
+            entity.Property(item => item.Title).HasMaxLength(200);
+            // Stops an approval, rejection or new plan from overwriting a task the agent has just claimed.
+            entity.Property(item => item.Status).HasMaxLength(30).IsConcurrencyToken();
+            entity.Property(item => item.ParametersHash).HasMaxLength(64);
+            entity.HasIndex(item => item.Status);
+            entity.HasOne(item => item.Plan).WithMany(plan => plan.Tasks).HasForeignKey(item => item.PlanId);
+        });
+
+        model.Entity<TaskApproval>(entity =>
+        {
+            entity.HasKey(item => item.ApprovalId);
+            entity.Property(item => item.Decision).HasMaxLength(20);
+            entity.Property(item => item.Comment).HasMaxLength(500);
+            entity.HasOne(item => item.Task).WithMany(task => task.Approvals).HasForeignKey(item => item.TaskId);
+            entity.HasOne(item => item.Developer).WithMany().HasForeignKey(item => item.DeveloperId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        model.Entity<TaskExecutionLog>(entity =>
+        {
+            entity.HasKey(item => item.LogId);
+            entity.Property(item => item.Result).HasMaxLength(20);
+            entity.HasOne(item => item.Task).WithMany(task => task.ExecutionLogs).HasForeignKey(item => item.TaskId);
+            entity.HasOne(item => item.Device).WithMany().HasForeignKey(item => item.DeviceId).OnDelete(DeleteBehavior.Restrict);
+        });
     }
 }

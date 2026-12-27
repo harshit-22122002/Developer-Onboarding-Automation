@@ -1,60 +1,30 @@
-using DeveloperOnboarding.Api.Data;
+using DeveloperOnboarding.Api.DTOs;
+using DeveloperOnboarding.Api.Entities;
 using DeveloperOnboarding.Api.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 
 namespace DeveloperOnboarding.Api.Controllers;
 
 [ApiController]
-[Authorize]
-[Route("api/dashboard")]
+[Route("api")]
 public class DashboardController : ControllerBase
 {
-    private readonly AppDbContext _db;
-    private readonly CurrentUser _currentUser;
+    private readonly DashboardService _dashboard;
 
-    public DashboardController(AppDbContext db, CurrentUser currentUser)
+    public DashboardController(DashboardService dashboard)
     {
-        _db = db;
-        _currentUser = currentUser;
+        _dashboard = dashboard;
     }
 
-    [Authorize(Roles = "Admin")]
-    [HttpGet("admin")]
-    public async Task<IActionResult> GetAdminSummary()
-    {
-        return Ok(new
-        {
-            developers = await _db.Developers.CountAsync(),
-            projects = await _db.Projects.CountAsync(),
-            connectedDevices = await _db.Devices.CountAsync(item => item.Status == "Connected"),
-            pendingOnboarding = await _db.Developers.CountAsync(item => item.OnboardingStatus != "Completed")
-        });
-    }
+    [Authorize(Roles = RoleNames.Admin)]
+    [HttpGet("dashboard/admin")]
+    public async Task<ActionResult<AdminDashboardDto>> Admin() => Ok(await _dashboard.GetAdminAsync());
 
-    [Authorize(Roles = "Developer")]
-    [HttpGet("developer")]
-    public async Task<IActionResult> GetDeveloperSummary()
-    {
-        var developerId = await _currentUser.GetDeveloperIdAsync();
-        if (developerId is not int assignedDeveloperId)
-        {
-            return Forbid();
-        }
+    [Authorize(Roles = RoleNames.Developer)]
+    [HttpGet("dashboard/developer")]
+    public async Task<ActionResult<DeveloperDashboardDto>> Developer() => Ok(await _dashboard.GetDeveloperAsync());
 
-        var developer = await _db.Developers.FirstOrDefaultAsync(item => item.DeveloperId == assignedDeveloperId);
-        if (developer is null)
-        {
-            return NotFound(new { message = "Developer profile was not found." });
-        }
-
-        var assignedProjects = await _db.DeveloperProjects.CountAsync(item => item.DeveloperId == assignedDeveloperId);
-        return Ok(new
-        {
-            employeeCode = developer.EmployeeCode,
-            onboardingStatus = developer.OnboardingStatus,
-            assignedProjects
-        });
-    }
+    [HttpGet("history")]
+    public async Task<ActionResult<List<ActivityDto>>> History() => Ok(await _dashboard.GetHistoryAsync());
 }

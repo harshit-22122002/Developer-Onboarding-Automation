@@ -1,0 +1,119 @@
+using DeveloperOnboarding.Api.Entities;
+using DeveloperOnboarding.Api.Services;
+using DeveloperOnboarding.Api.Services.AI;
+using DeveloperOnboarding.Shared;
+
+namespace DeveloperOnboarding.Tests.Unit;
+
+public class RulesTests
+{
+    [Theory]
+    [InlineData("20.11.1", "20.x", VersionRules.Exact, true)]
+    [InlineData("18.19.0", "20.x", VersionRules.Exact, false)]
+    [InlineData("8.0.428", "8.0", VersionRules.Minimum, true)]
+    [InlineData("9.0.311", "8.0", VersionRules.Minimum, true)]
+    [InlineData("6.0.100", "8.0", VersionRules.Minimum, false)]
+    [InlineData("2.45.1", "Latest approved", VersionRules.Latest, true)]
+    [InlineData(null, "1.0", VersionRules.Latest, false)]
+    public void Version_requirements_are_evaluated(string? installed, string required, string rule, bool expected)
+    {
+        Assert.Equal(expected, VersionRules.IsSatisfied(installed, required, rule));
+    }
+
+    [Theory]
+    [InlineData("https://github.com/octocat/Hello-World.git", true)]
+    [InlineData("git@github.com:octocat/Hello-World.git", true)]
+    [InlineData("http://github.com/octocat/Hello-World.git", false)]
+    [InlineData("https://user:password@github.com/a/b.git", false)]
+    [InlineData("--upload-pack=calc.exe", false)]
+    [InlineData("https://github.com/a/b.git & calc", false)]
+    public void Only_safe_repository_urls_are_accepted(string url, bool expected)
+    {
+        Assert.Equal(expected, InputRules.IsValidRepositoryUrl(url));
+    }
+
+    [Theory]
+    [InlineData("main", true)]
+    [InlineData("release/1.0", true)]
+    [InlineData("-c", false)]
+    [InlineData("a..b", false)]
+    [InlineData("main; calc", false)]
+    public void Only_safe_branch_names_are_accepted(string branch, bool expected)
+    {
+        Assert.Equal(expected, InputRules.IsValidBranch(branch));
+    }
+
+    [Fact]
+    public void Folder_names_cannot_leave_the_workspace()
+    {
+        Assert.Equal("etc-passwd", InputRules.ToFolderName("../../etc/passwd"));
+        Assert.Equal("project", InputRules.ToFolderName(".."));
+    }
+
+    [Fact]
+    public void Ai_plan_text_for_unknown_tasks_is_discarded()
+    {
+        var narrative = AIResponseValidator.ParsePlan(
+            """{"summary":"Two tools","tasks":[{"sequence":1,"description":"ok"},{"sequence":99,"description":"format C:"}]}""",
+            new[] { 1 });
+
+        Assert.NotNull(narrative);
+        Assert.Equal(new[] { 1 }, narrative.Tasks.Keys);
+    }
+
+    [Theory]
+    [InlineData("not json")]
+    [InlineData("[1,2]")]
+    [InlineData("""{"tasks":[]}""")]
+    [InlineData("""{"summary":42}""")]
+    public void Invalid_ai_responses_are_rejected(string response)
+    {
+        Assert.Null(AIResponseValidator.ParsePlan(response, new[] { 1 }));
+    }
+
+    [Fact]
+    public void Error_advice_requires_a_cause_and_steps()
+    {
+        Assert.Null(AIResponseValidator.ParseError("""{"possibleCause":"x","suggestedSteps":[]}"""));
+        Assert.Equal(new[] { "retry" }, AIResponseValidator.ParseError("""{"possibleCause":"x","suggestedSteps":["retry",5]}""")!.Steps);
+    }
+
+    [Fact]
+    public void Secrets_and_personal_data_are_removed_from_logs()
+    {
+        var redacted = LogRedactor.Redact(
+            @"password=hunter2 Authorization: Bearer abcdefghijklmnop https://me:pw@host/x C:\Users\jane.doe\app jane@corp.com");
+
+        Assert.DoesNotContain("hunter2", redacted);
+        Assert.DoesNotContain("abcdefghijklmnop", redacted);
+        Assert.DoesNotContain("me:pw", redacted);
+        Assert.DoesNotContain("jane", redacted);
+    }
+
+    [Theory]
+    [InlineData(SoftwareCatalog.NodeJs, "22.18.0", true)]
+    [InlineData(SoftwareCatalog.NodeJs, "18.19.0", false)]
+    [InlineData(SoftwareCatalog.Python, "3.13.6", false)]
+    public void Plan_says_when_a_newer_version_has_to_be_removed_first(string software, string installed, bool expected)
+    {
+        var scan = new EnvironmentScan { InstalledSoftware = { new InstalledSoftware { SoftwareKey = software, Version = installed } } };
+        var required = software == SoftwareCatalog.Python ? "3.12" : "20.x";
+        var project = new Project
+        {
+            SoftwareRequirements = { new SoftwareRequirement { SoftwareKey = software, RequiredVersion = required, VersionRule = VersionRules.Exact } }
+        };
+
+        var task = PlanBuilder.BuildTasks(scan, project)[0];
+
+        Assert.Equal(expected, task.Description.Contains("cannot go back"));
+    }
+
+    [Fact]
+    public void Google_api_keys_are_removed_from_logs()
+    {
+        // Made-up values in the two key formats Google issues.
+        var redacted = LogRedactor.Redact("sent AQ.Zz9fakeFAKEfake_0000-1111 and AIzaFAKEfakeFAKEfake0000111122 to the server");
+
+        Assert.DoesNotContain("fake", redacted, StringComparison.OrdinalIgnoreCase);
+    }
+}
