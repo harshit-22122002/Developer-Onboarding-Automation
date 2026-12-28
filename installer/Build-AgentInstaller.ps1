@@ -5,9 +5,11 @@ Builds the single-file Developer Onboarding Agent installer and places it where 
 .\installer\Build-AgentInstaller.ps1 -ServerUrl https://onboarding.example.com
 #>
 param(
-    [string]$ServerUrl = 'http://localhost:5003',
+    [Parameter(Mandatory = $true)]
+    [string]$ServerUrl,
     [string]$OutputFolder = (Join-Path $PSScriptRoot '..\src\DeveloperOnboarding.Api\AgentPackage'),
-    [string]$CertificateThumbprint
+    [string]$CertificateThumbprint,
+    [string]$TimestampServer = 'http://timestamp.digicert.com'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -30,7 +32,7 @@ try {
 
     if ($CertificateThumbprint) {
         $certificate = Get-Item "Cert:\CurrentUser\My\$CertificateThumbprint"
-        $signature = Set-AuthenticodeSignature -FilePath $target -Certificate $certificate -HashAlgorithm SHA256
+        $signature = Set-AuthenticodeSignature -FilePath $target -Certificate $certificate -HashAlgorithm SHA256 -TimestampServer $TimestampServer
         if ($signature.Status -ne 'Valid') { throw "Signing failed: $($signature.StatusMessage)" }
     }
 

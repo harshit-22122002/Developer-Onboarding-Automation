@@ -53,7 +53,8 @@ public class EdgeCaseTests(ApiFactory factory) : IntegrationTest(factory)
             Assert.Equal(HttpStatusCode.Unauthorized, (await client.PostAsJsonAsync("/api/auth/login", new { me.Email, password = "Wrong#Pass1" })).StatusCode);
         }
 
-        Assert.Equal(HttpStatusCode.TooManyRequests, (await client.PostAsJsonAsync("/api/auth/login", new { me.Email, password = ApiFactory.Password })).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.PostAsJsonAsync("/api/auth/login", new { me.Email, password = ApiFactory.Password })).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.PostAsJsonAsync("/api/auth/login", new { email = "missing@test.local", password = "Wrong#Pass1" })).StatusCode);
 
         var developer = (await world.Admin.GetFromJsonAsync<DeveloperDto>($"/api/developers/{me.DeveloperId}"))!;
         (await world.Admin.PutAsJsonAsync($"/api/developers/{me.DeveloperId}",
@@ -100,6 +101,10 @@ public class EdgeCaseTests(ApiFactory factory) : IntegrationTest(factory)
         (await world.Admin.PostAsJsonAsync($"/api/projects/{world.ProjectId}/requirements",
             new { softwareKey = SoftwareCatalog.VsCode, versionRule = "Latest" })).EnsureSuccessStatusCode();
         Assert.Contains("Visual Studio Code", Assert.Single((await world.Developer.GetFromJsonAsync<List<PlanDto>>("/api/plans"))!).OutdatedReason);
+
+        var added = (await DetailAsync(world)).Requirements.Single(item => item.SoftwareKey == SoftwareCatalog.VsCode);
+        (await world.Admin.DeleteAsync($"/api/requirements/{added.RequirementId}")).EnsureSuccessStatusCode();
+        Assert.Contains("removed", Assert.Single((await world.Developer.GetFromJsonAsync<List<PlanDto>>("/api/plans"))!).OutdatedReason);
         Assert.Equal(1, (await world.Developer.GetFromJsonAsync<DeveloperDashboardDto>("/api/dashboard/developer"))!.OutdatedPlans);
     }
 
@@ -203,16 +208,18 @@ public class EdgeCaseTests(ApiFactory factory) : IntegrationTest(factory)
     }
 
     [Fact]
-    public async Task Unknown_scan_results_block_planning()
+    public async Task Unknown_scan_results_leave_other_tasks_in_the_plan()
     {
         var world = await ArrangeAsync();
         var (agent, deviceId) = await ConnectAsync(world.Developer);
         (await agent.PostAsJsonAsync("/api/agent/environment/scan", new ScanUploadRequest("PC-1", "Windows 11",
             new List<ScannedSoftware> { new("nodejs", "Node.js", null, Unknown: true), new("git", "Git", "2.45.1") }))).EnsureSuccessStatusCode();
 
-        var response = await world.Developer.PostAsJsonAsync("/api/ai/generate-plan", new { deviceId, projectId = world.ProjectId });
-        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
-        Assert.Contains("Node.js", await response.Content.ReadAsStringAsync());
+        var plan = await GeneratePlanAsync(world, deviceId);
+        Assert.DoesNotContain(plan.Tasks, task => task.SoftwareKey == SoftwareCatalog.NodeJs);
+        Assert.Contains(plan.Tasks, task => task.ActionType == TaskActions.CloneRepository);
+        Assert.Contains("Repair the install", plan.Summary);
+        Assert.Contains(plan.Warnings!, warning => warning.Contains("Node.js"));
     }
 
     [Fact]

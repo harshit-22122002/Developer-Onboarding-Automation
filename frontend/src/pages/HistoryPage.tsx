@@ -15,8 +15,8 @@ const TYPES: [string, string][] = [
 ]
 
 export default function HistoryPage() {
-  const history = useApi<ActivityItem[]>('/api/history')
   const [type, setType] = useState('')
+  const history = useApi<ActivityItem[]>(type ? `/api/history?type=${encodeURIComponent(type)}` : '/api/history')
   const isAdmin = useSession().role === 'Admin'
 
   return (
@@ -25,7 +25,7 @@ export default function HistoryPage() {
       <Pills label="Filter activity" options={TYPES} value={type} onChange={setType} />
       {history.error && !history.data ? null : (
         <Panel>
-          <Activity items={history.data?.filter((item) => !type || item.type === type)} showDeveloper={isAdmin} />
+          <Activity items={history.data} showDeveloper={isAdmin} />
         </Panel>
       )}
     </Page>

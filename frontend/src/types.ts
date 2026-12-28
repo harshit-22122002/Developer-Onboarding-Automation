@@ -176,6 +176,7 @@ export interface RegistrationOptions {
   enabled: boolean
   allowedDomains: string[]
   emailLinks: boolean
+  invitationExpiresIn: string
 }
 
 export interface Catalog {
@@ -342,6 +343,7 @@ export interface ActivityItem {
   message: string
   developerEmail: string | null
   taskId: number | null
+  result: string | null
 }
 
 export interface ProjectProgress {
