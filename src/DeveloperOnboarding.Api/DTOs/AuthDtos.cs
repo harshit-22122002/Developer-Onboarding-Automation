@@ -57,4 +57,4 @@ public record AuthResponse(string Token, string Email, string Role, int UserId, 
 
 public record CurrentUserResponse(string Email, string Role, int UserId, int? DeveloperId, bool IsActive, bool MustChangePassword = false);
 
-public record RegistrationOptions(bool Enabled, List<string> AllowedDomains, bool EmailLinks = false);
+public record RegistrationOptions(bool Enabled, List<string> AllowedDomains, bool EmailLinks = false, string InvitationExpiresIn = "7 days");

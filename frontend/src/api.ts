@@ -88,7 +88,8 @@ function endSession(path: string, body: ErrorBody, marker: string | null): never
   // A request sent for an older session must not end the session that replaced it.
   if (marker && getSessionMarker() !== marker) throw new ApiError(message, 401)
   const signingOut = path === SIGN_OUT_PATH
-  if (marker && !signingOut) {
+  if (signingOut) throw new ApiError(message, 401)
+  if (marker) {
     saveEndedSession({
       message,
       path: window.location.pathname + window.location.search,
@@ -96,7 +97,7 @@ function endSession(path: string, body: ErrorBody, marker: string | null): never
     })
   }
   clearSession()
-  if (!signingOut && !window.location.pathname.startsWith('/register')) window.location.assign('/')
+  if (!window.location.pathname.startsWith('/register')) window.location.assign('/')
   throw new ApiError(message, 401)
 }
 
@@ -136,12 +137,7 @@ export async function fetchCurrentUser(): Promise<Session> {
 }
 
 export async function logout(): Promise<void> {
-  try {
-    if (getSessionMarker()) await send(SIGN_OUT_PATH, 'POST')
-  } catch {
-    // Signing out of this browser works even when the server cannot be reached.
-  } finally {
-    clearSession()
-    clearEndedSession()
-  }
+  if (getSessionMarker()) await send(SIGN_OUT_PATH, 'POST')
+  clearSession()
+  clearEndedSession()
 }

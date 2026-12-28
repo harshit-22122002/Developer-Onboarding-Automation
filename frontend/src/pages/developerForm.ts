@@ -63,8 +63,9 @@ export function validateDeveloperForm(
 ) {
   const requireIf = (field: keyof RequiredFields, message: string): Rule =>
     requiredFields[field] ? required(message) : pass
-  const validateDetail = (value: string, label: string, presence: Rule = pass) =>
-    check(value, presence, singleLine(label), maxLength(100, label), meaningful(label))
+  const unchanged = (value: string, stored: string | undefined) => Boolean(developer) && value.trim() === (stored ?? '').trim()
+  const validateDetail = (value: string, stored: string | undefined, label: string, presence: Rule = pass) =>
+    check(value, presence, singleLine(label), maxLength(100, label), unchanged(value, stored) ? pass : meaningful(label))
   const unique =
     (field: 'email' | 'employeeCode', message: string): Rule =>
     (value) =>
@@ -76,20 +77,20 @@ export function validateDeveloperForm(
       requireIf('fullName', 'Enter the developer’s full name.'),
       singleLine('Full name'),
       maxLength(150, 'Full name'),
-      personName('Full name'),
+      unchanged(form.fullName, developer?.fullName) ? pass : personName('Full name'),
     ),
     email: check(form.email, email, unique('email', 'Email is already registered.')),
-    phoneNumber: phone(form.phoneNumber),
+    phoneNumber: unchanged(form.phoneNumber, developer?.profile?.phoneNumber) ? '' : phone(form.phoneNumber),
     employeeCode: check(
       form.employeeCode,
       developer ? required('Enter an employee code.') : pass,
       employeeCode,
       unique('employeeCode', 'Employee code is already in use.'),
     ),
-    jobTitle: validateDetail(form.jobTitle, 'Job title', requireIf('jobTitle', 'Enter a job title.')),
-    department: validateDetail(form.department, 'Department', requireIf('department', 'Enter a department.')),
-    team: validateDetail(form.team, 'Team'),
-    location: validateDetail(form.location, 'Location'),
+    jobTitle: validateDetail(form.jobTitle, developer?.profile?.jobTitle, 'Job title', requireIf('jobTitle', 'Enter a job title.')),
+    department: validateDetail(form.department, developer?.profile?.department, 'Department', requireIf('department', 'Enter a department.')),
+    team: validateDetail(form.team, developer?.profile?.team, 'Team'),
+    location: validateDetail(form.location, developer?.profile?.location, 'Location'),
     employmentType: check(form.employmentType, requireIf('employmentType', 'Choose an employment type.')),
     startDate: check(
       form.startDate,
@@ -100,7 +101,7 @@ export function validateDeveloperForm(
       form.managerName,
       singleLine('Manager name'),
       maxLength(150, 'Manager name'),
-      personName('Manager name'),
+      unchanged(form.managerName, developer?.profile?.managerName) ? pass : personName('Manager name'),
     ),
     managerEmail: form.managerEmail.trim()
       ? check(form.managerEmail, email, (value) =>

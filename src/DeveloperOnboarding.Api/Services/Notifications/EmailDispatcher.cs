@@ -8,6 +8,10 @@ namespace DeveloperOnboarding.Api.Services.Notifications;
 /// <summary>Delivers queued emails and retries temporary failures with growing delays.</summary>
 public class EmailDispatcher
 {
+    private const int BatchSize = 20;
+    private const int FirstRetryDelaySeconds = 15;
+    private const int BackoffFactor = 4;
+    private const int MaxRetryDelaySeconds = 3600;
     private static readonly TimeSpan Lease = TimeSpan.FromMinutes(2);
     private readonly AppDbContext _db;
     private readonly IEmailSender _sender;
@@ -36,7 +40,7 @@ public class EmailDispatcher
         var due = await _db.EmailNotifications.AsNoTracking()
             .Where(item => item.Status == EmailNotification.Pending && item.NextAttemptAt <= now)
             .OrderBy(item => item.EmailNotificationId)
-            .Take(20)
+            .Take(BatchSize)
             .ToListAsync(cancellationToken);
         if (due.Count == 0 || !await _sender.IsAvailableAsync(cancellationToken))
         {
@@ -62,17 +66,20 @@ public class EmailDispatcher
             var result = _links.Reveal(email)
                 ? await _sender.SendAsync(email, cancellationToken)
                 : new DeliveryResult(false, Retryable: false, Error: "The account link could not be read. Request a new one.");
-            var attempts = email.Attempts + 1;
+            var attempts = result.Configuration ? email.Attempts : email.Attempts + 1;
             var status = result.Delivered
                 ? result.Preview ? EmailNotification.Previewed : EmailNotification.Sent
-                : result.Retryable && attempts < Math.Max(1, _options.MaxAttempts) ? EmailNotification.Pending : EmailNotification.Failed;
+                : result.Configuration || (result.Retryable && attempts < Math.Max(1, _options.MaxAttempts))
+                    ? EmailNotification.Pending
+                    : EmailNotification.Failed;
             var error = result.Delivered ? null : Shorten(result.Error ?? "Delivery failed.");
             DateTime? sentAt = result.Delivered ? DateTime.UtcNow : null;
-            var next = DateTime.UtcNow + Backoff(attempts);
+            var next = DateTime.UtcNow + (result.Configuration ? Lease : Backoff(attempts));
             var keptLink = result.Delivered ? null : email.ProtectedLink;
             await row.ExecuteUpdateAsync(update => update
                 .SetProperty(item => item.ProtectedLink, keptLink)
                 .SetProperty(item => item.Status, status)
+                .SetProperty(item => item.Attempts, attempts)
                 .SetProperty(item => item.LastError, error)
                 .SetProperty(item => item.SentAt, sentAt)
                 .SetProperty(item => item.NextAttemptAt, next), CancellationToken.None);
@@ -93,7 +100,8 @@ public class EmailDispatcher
         return _db.EmailNotifications.Where(item => item.Status != EmailNotification.Pending && item.CreatedAt < cutoff).ExecuteDeleteAsync(cancellationToken);
     }
 
-    private static TimeSpan Backoff(int attempts) => TimeSpan.FromSeconds(Math.Min(3600, 15 * Math.Pow(4, attempts - 1)));
+    private static TimeSpan Backoff(int attempts) =>
+        TimeSpan.FromSeconds(Math.Min(MaxRetryDelaySeconds, FirstRetryDelaySeconds * Math.Pow(BackoffFactor, attempts - 1)));
 
     private static string Shorten(string value) => value.Length <= 400 ? value : value[..400];
 }

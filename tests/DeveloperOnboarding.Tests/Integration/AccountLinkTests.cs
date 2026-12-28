@@ -68,12 +68,17 @@ public class AccountLinkTests : IClassFixture<StrictApiFactory>
     {
         var email = NewEmail();
         var admin = await _factory.SignInAsync(ApiFactory.AdminEmail);
-        var response = await admin.PostAsJsonAsync("/api/developers", ApiFactory.NewDeveloper(email, ("password", null), ("sendInvitation", true)));
+        var project = await (await admin.PostAsJsonAsync("/api/projects", new { name = "Invitation Project" }))
+            .Content.ReadFromJsonAsync<ProjectDetailDto>();
+        var response = await admin.PostAsJsonAsync("/api/developers",
+            ApiFactory.NewDeveloper(email, ("password", null), ("sendInvitation", true), ("projectIds", new[] { project!.ProjectId })));
         response.EnsureSuccessStatusCode();
         var created = (await response.Content.ReadFromJsonAsync<DeveloperDto>())!;
         Assert.Equal(AccountStates.Invited, created.AccountState);
         Assert.Equal(HttpStatusCode.TooManyRequests, (await admin.PostAsync($"/api/developers/{created.DeveloperId}/invitation", null)).StatusCode);
 
+        var invitation = await InvitationAsync(email);
+        Assert.Contains(invitation.Details, detail => detail.Label == "Projects" && detail.Value == "Invitation Project");
         var token = await LinkTokenAsync(email, EmailKinds.Invitation);
         var client = _factory.CreateClient();
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/auth/reset-password", new { token, newPassword = NewPassword })).StatusCode);
@@ -158,6 +163,15 @@ public class AccountLinkTests : IClassFixture<StrictApiFactory>
 
     private Task<HttpResponseMessage> LoginAsync(string email, string password) =>
         _factory.CreateClient().PostAsJsonAsync("/api/auth/login", new { email, password });
+
+    private async Task<EmailContent> InvitationAsync(string email)
+    {
+        using var scope = _factory.Services.CreateScope();
+        var message = await scope.ServiceProvider.GetRequiredService<AppDbContext>().EmailNotifications.AsNoTracking()
+            .Where(item => item.Recipient == email && item.Kind == EmailKinds.Invitation)
+            .OrderByDescending(item => item.EmailNotificationId).FirstAsync();
+        return JsonSerializer.Deserialize<EmailContent>(message.Content, NotificationService.Json)!;
+    }
 
     private async Task<string> LinkTokenAsync(string email, string kind)
     {

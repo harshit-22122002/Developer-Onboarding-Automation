@@ -57,8 +57,9 @@ public class DeveloperService
     public async Task<User> RegisterAsync(RegisterRequest request)
     {
         var user = await CreateAccountAsync(request.Email, request.Password, request.FullName, null);
-        if (_links.VerifiesEmail)
+        if (_links.RequiresEmailVerification)
         {
+            _links.EnsureCanSendLinks();
             user.EmailVerified = false;
             await _links.IssueAsync(user, AccountToken.EmailVerification);
         }
@@ -101,7 +102,7 @@ public class DeveloperService
         {
             _links.EnsureCanSendLinks();
             // Nobody knows this password; the developer chooses their own through the invitation.
-            return $"Aa1#{SecretHasher.NewDeviceKey()}";
+            return PasswordPolicy.UnusablePassword();
         }
 
         return string.IsNullOrEmpty(request.Password) ? throw AppException.Invalid("password", "Enter a password.") : request.Password;
@@ -186,23 +187,33 @@ public class DeveloperService
         var previousManager = developer.ManagerEmail;
         var wasActive = developer.User.IsActive;
 
-        DeveloperProfile.Apply(developer, request, email);
-        developer.FullName = request.FullName?.Trim() ?? developer.FullName;
+        DeveloperProfile.Apply(developer, request, email, creating: false);
+        if (request.FullName is not null)
+        {
+            var fullName = request.FullName.Trim();
+            if (fullName != developer.FullName && !new PersonNameAttribute().IsValid(fullName))
+            {
+                throw AppException.Invalid("fullName", "Full name can contain only letters, spaces, apostrophes, hyphens and full stops.");
+            }
+
+            developer.FullName = fullName;
+        }
+
         developer.EmployeeCode = code;
         developer.Revision = revision;
-        UpdateCredentials(developer.User, email, request);
+        var deactivating = wasActive && !request.IsActive;
+        UpdateCredentials(developer.User, email, request, deactivating);
         await RefreshLinksAsync(developer.User, previousEmail, request);
-        await ApplyStatusAsync(developer, request.IsActive);
+        await ApplyStatusAsync(developer, request.IsActive, deactivating);
         NotifyChanges(developer, previousEmail, previousManager, wasActive, request);
 
         await _developers.SaveAsync();
         return await GetAsync(developerId);
     }
 
-    private void UpdateCredentials(User user, string email, UpdateDeveloperRequest request)
+    private void UpdateCredentials(User user, string email, UpdateDeveloperRequest request, bool deactivating)
     {
         var resetsPassword = !string.IsNullOrEmpty(request.NewPassword);
-        var deactivating = user.IsActive && !request.IsActive;
         if (user.Email != email || deactivating || resetsPassword)
         {
             user.SessionVersion++;
@@ -244,9 +255,8 @@ public class DeveloperService
         }
     }
 
-    private async Task ApplyStatusAsync(Developer developer, bool active)
+    private async Task ApplyStatusAsync(Developer developer, bool active, bool deactivating)
     {
-        var deactivating = developer.User.IsActive && !active;
         developer.User.IsActive = active;
         if (deactivating)
         {
