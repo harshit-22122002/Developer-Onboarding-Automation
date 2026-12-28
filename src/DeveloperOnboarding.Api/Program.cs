@@ -13,6 +13,7 @@ using DeveloperOnboarding.Api.Services.Notifications;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.Extensions.Options;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
@@ -64,6 +65,7 @@ builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection")));
 
 builder.Services.AddScoped(typeof(IRepository<>), typeof(EfRepository<>));
+builder.Services.AddScoped<IUnitOfWork, EfUnitOfWork>();
 builder.Services.AddScoped<JwtTokenService>();
 builder.Services.AddSingleton<RegistrationPolicy>();
 builder.Services.AddScoped<CurrentUser>();
@@ -83,6 +85,11 @@ var dataProtection = builder.Services.AddDataProtection().SetApplicationName("De
 if (builder.Configuration["DataProtection:KeysPath"] is { Length: > 0 } keysPath)
 {
     dataProtection.PersistKeysToFileSystem(new DirectoryInfo(keysPath));
+    // File-system keys are otherwise stored as plain XML. DPAPI ties them to this Windows account.
+    if (OperatingSystem.IsWindows())
+    {
+        dataProtection.ProtectKeysWithDpapi();
+    }
 }
 
 builder.Services.AddScoped<EnvironmentVariableService>();
@@ -214,6 +221,13 @@ builder.Services.AddCors(options =>
     options.AddPolicy("Frontend", policy => policy.WithOrigins(corsOrigins).AllowAnyHeader().AllowAnyMethod().AllowCredentials()));
 
 var app = builder.Build();
+
+var accounts = app.Services.GetRequiredService<IOptions<AccountOptions>>().Value;
+var email = app.Services.GetRequiredService<IOptions<EmailOptions>>().Value;
+if (accounts.RequireEmailVerification && !email.CanSendLinks)
+{
+    throw new InvalidOperationException("Set Email:AppUrl when Accounts:RequireEmailVerification is true, so self-registration cannot skip email verification.");
+}
 
 using (var scope = app.Services.CreateScope())
 {

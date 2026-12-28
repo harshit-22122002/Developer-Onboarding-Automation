@@ -102,6 +102,12 @@ test('SMTP mode delivers through Nodemailer', async () => {
   }
 })
 
+test('shared contact cases match the mailer email rule', async () => {
+  const cases = JSON.parse(await readFile(new URL('../tests/contact-cases.json', import.meta.url), 'utf8'))
+  for (const address of cases.emails.valid) assert.equal(validate({ ...message, to: address }), '')
+  for (const address of cases.emails.invalid) assert.equal(validate({ ...message, to: address }), 'The recipient is not a valid email address.')
+})
+
 test('a rejected recipient is not retried', async () => {
   const smtp = await fakeSmtp(true)
   const mailer = await startMailer(readConfig({ SMTP_HOST: '127.0.0.1', SMTP_PORT: String(smtp.port), MAIL_FROM: 'no-reply@example.com' }))

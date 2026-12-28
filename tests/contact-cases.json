@@ -1,0 +1,10 @@
+{
+  "emails": {
+    "valid": ["name@company.com", "o'neil+dev@mail.company.co.in", "dev@company.local"],
+    "invalid": ["a@b", "a,b@test.local", "<a>@test.local", "a..b@test.local", "no-at-sign"]
+  },
+  "phones": {
+    "valid": ["+91 98765 43210", "9876543210", "(022) 1234 5678"],
+    "invalid": ["12ab", "((1234567))", "123--45678", "123"]
+  }
+}

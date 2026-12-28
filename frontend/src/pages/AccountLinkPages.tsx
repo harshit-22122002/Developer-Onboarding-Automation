@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { ReactNode, SubmitEvent } from 'react'
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
-import { send } from '../api'
+import { errorMessage, send } from '../api'
 import { useAuth, useSession } from '../auth'
 import { TextField, useValidation } from '../forms'
 import { useAction } from '../hooks'
@@ -117,7 +117,17 @@ export function ForgotPasswordPage() {
   )
 }
 
-function SetPasswordPage({ title, intro, endpoint, submitLabel }: Record<string, string>) {
+function SetPasswordPage({
+  title,
+  intro,
+  endpoint,
+  submitLabel,
+}: {
+  title: string
+  intro: string
+  endpoint: string
+  submitLabel: string
+}) {
   const token = useLinkToken()
   const [form, setForm] = useState({ newPassword: '', confirmPassword: '' })
   const action = useAction()
@@ -245,7 +255,17 @@ export function RequiredPasswordChangePage() {
   const { logout } = useAuth()
   const navigate = useNavigate()
   const action = useAction()
+  const [signOutError, setSignOutError] = useState('')
   if (!session.mustChangePassword) return <Navigate to={homePath(session.role)} replace />
+
+  async function signOut() {
+    setSignOutError('')
+    try {
+      await logout()
+    } catch (error) {
+      setSignOutError(errorMessage(error))
+    }
+  }
 
   return (
     <AuthLayout>
@@ -255,7 +275,8 @@ export function RequiredPasswordChangePage() {
           <p className="muted">Choose your own password for {session.email} before you continue.</p>
         </div>
         <ChangePasswordForm action={action} onChanged={(next) => navigate(homePath(next.role), { replace: true })} />
-        <button type="button" className="ghost" onClick={() => logout()}>
+        <ErrorAlert message={signOutError} />
+        <button type="button" className="ghost" onClick={() => signOut()}>
           Sign out
         </button>
       </div>

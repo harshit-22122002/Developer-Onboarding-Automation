@@ -98,12 +98,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return nextSession
       },
       async logout() {
-        try {
-          await logoutRequest()
-        } finally {
-          setSignedOut(true)
-          setSession(null)
-        }
+        await logoutRequest()
+        setSignedOut(true)
+        setSession(null)
       },
       replaceSession(nextSession) {
         startNewSession(nextSession)

@@ -173,7 +173,7 @@ public class ProjectService
             .Where(other => !other.IsArchived && other.ProjectId != project.ProjectId)
             .Select(other => other.Name)
             .ToListAsync();
-        ProjectAccess.EnsureFolderIsFree(name, otherNames, "project");
+        FolderNameRules.EnsureFree(name, otherNames, "project");
 
         project.Name = name;
         project.Description = request.Description?.Trim() ?? string.Empty;

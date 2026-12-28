@@ -1,7 +1,6 @@
 using DeveloperOnboarding.Api.DTOs;
 using DeveloperOnboarding.Api.Entities;
 using DeveloperOnboarding.Api.Services;
-using DeveloperOnboarding.Shared;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -38,22 +37,4 @@ public class RequirementsController : ControllerBase
         await _requirements.DeleteAsync(id);
         return Ok(new { message = "Requirement removed." });
     }
-
-    [HttpGet("catalog")]
-    public IActionResult Catalog() => Ok(new
-    {
-        software = SoftwareCatalog.Software.Select(software => new
-        {
-            software.Key,
-            software.Name,
-            software.ApprovedSource,
-            software.SideBySide,
-            available = software.Available is { } available
-                ? new { available.Oldest, available.Newest, available.Majors, description = available.Describe() }
-                : null
-        }),
-        settings = SoftwareCatalog.Settings,
-        versionRules = VersionRules.All,
-        dependencyTypes = DependencyTypes.All
-    });
 }

@@ -5,7 +5,8 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace DeveloperOnboarding.Api.Common;
 
-/// <summary>A stricter check than the built-in EmailAddress attribute, which accepts "a@b". Matches the mailer and the dashboard.</summary>
+/// <summary>A stricter check than the built-in EmailAddress attribute, which accepts "a@b".
+/// Keep this pattern aligned with frontend/src/validation.ts and mailer/template.mjs; tests/contact-cases.json is the shared list.</summary>
 public sealed class ValidEmailAttribute : ValidationAttribute
 {
     private const string Local = @"[\p{L}\p{Nd}!#$%&'*+/=?^_`{|}~-]+";

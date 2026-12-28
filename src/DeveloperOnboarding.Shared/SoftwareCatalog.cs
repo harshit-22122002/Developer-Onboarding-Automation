@@ -61,6 +61,8 @@ public record SettingDefinition(string Key, string Name, string Description);
 public static class SoftwareCatalog
 {
     public const string NodeJs = "nodejs";
+    /// <summary>Current Node.js LTS major. Requirements at or above this use the LTS winget package.</summary>
+    public const int NodeLtsMajor = 26;
     public const string DotNetSdk = "dotnet-sdk";
     public const string Git = "git";
     public const string MySql = "mysql";
