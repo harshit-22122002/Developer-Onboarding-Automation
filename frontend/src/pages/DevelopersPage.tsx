@@ -165,7 +165,7 @@ export default function DevelopersPage() {
           others={(all ?? []).filter((item) => editing === 'new' || item.developerId !== editing.developerId)}
           projects={projects.data ?? []}
           canInvite={options.data?.emailLinks ?? false}
-          invitationExpiresIn={options.data?.invitationExpiresIn ?? '7 days'}
+          invitationExpiresIn={options.data?.invitationExpiresIn ?? ''}
           onClose={close}
           onSaved={saved}
           onReload={() => {
@@ -420,11 +420,11 @@ function DeveloperDrawer({
                 Email an invitation so the developer chooses their own password
               </label>
             ) : null}
-            {invites ? (
+            {invites && invitationExpiresIn ? (
               <p className="muted small">
                 The invitation link works once and expires in {invitationExpiresIn}.
               </p>
-            ) : (
+            ) : invites ? null : (
               <>
                 <TextField
                   label="Temporary password"

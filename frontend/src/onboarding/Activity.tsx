@@ -15,9 +15,9 @@ function activityLook(item: ActivityItem): [IconName, Tone] {
     case 'Plan':
       return ['spark', '']
     case 'Approval':
-      return ['shield', item.message.startsWith('Rejected') ? 'bad' : 'info']
+      return ['shield', item.result === 'Rejected' ? 'bad' : 'info']
     case 'Execution': {
-      const result = item.message.split(':')[0]
+      const result = item.result ?? ''
       return [result === 'Completed' ? 'check' : result === 'Failed' ? 'alert' : 'clock', toneOf(result)]
     }
     default:
