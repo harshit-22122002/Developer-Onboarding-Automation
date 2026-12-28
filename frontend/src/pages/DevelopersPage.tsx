@@ -140,22 +140,25 @@ function DeveloperDrawer({ developer, others, projects, onClose, onSaved, onRelo
     startDate: !developer || Boolean(profile?.startDate),
   }
   const needed = (field: keyof typeof core, message: string): Rule => (core[field] ? required(message) : () => '')
-  const text = (value: string, label: string, first: Rule = () => '') =>
-    check(value, first, singleLine(label), maxLength(100, label), meaningful(label))
+  const unchanged = (value: string, stored: string | undefined) => Boolean(developer) && value.trim() === (stored ?? '').trim()
+  const text = (value: string, stored: string | undefined, label: string, first: Rule = () => '') =>
+    check(value, first, singleLine(label), maxLength(100, label), unchanged(value, stored) ? () => '' : meaningful(label))
 
   const validation = useValidation(form, {
-    fullName: check(form.fullName, needed('fullName', 'Enter the developer’s full name.'), singleLine('Full name'), maxLength(150, 'Full name'), personName('Full name')),
+    fullName: check(form.fullName, needed('fullName', 'Enter the developer’s full name.'), singleLine('Full name'), maxLength(150, 'Full name'),
+      unchanged(form.fullName, developer?.fullName) ? () => '' : personName('Full name')),
     email: check(form.email, email, (value) => (others.some((item) => same(item.email, value)) ? 'Email is already registered.' : '')),
-    phoneNumber: phone(form.phoneNumber),
+    phoneNumber: unchanged(form.phoneNumber, profile?.phoneNumber) ? '' : phone(form.phoneNumber),
     employeeCode: check(form.employeeCode, developer ? required('Enter an employee code.') : () => '', employeeCode,
       (value) => (value.trim() && others.some((item) => same(item.employeeCode, value)) ? 'Employee code is already in use.' : '')),
-    jobTitle: text(form.jobTitle, 'Job title', needed('jobTitle', 'Enter a job title.')),
-    department: text(form.department, 'Department', needed('department', 'Enter a department.')),
-    team: text(form.team, 'Team'),
-    location: text(form.location, 'Location'),
+    jobTitle: text(form.jobTitle, profile?.jobTitle, 'Job title', needed('jobTitle', 'Enter a job title.')),
+    department: text(form.department, profile?.department, 'Department', needed('department', 'Enter a department.')),
+    team: text(form.team, profile?.team, 'Team'),
+    location: text(form.location, profile?.location, 'Location'),
     employmentType: check(form.employmentType, needed('employmentType', 'Choose an employment type.')),
     startDate: check(form.startDate, needed('startDate', 'Choose a start date.'), form.startDate === profile?.startDate ? () => '' : startDate),
-    managerName: check(form.managerName, singleLine('Manager name'), maxLength(150, 'Manager name'), personName('Manager name')),
+    managerName: check(form.managerName, singleLine('Manager name'), maxLength(150, 'Manager name'),
+      unchanged(form.managerName, profile?.managerName) ? () => '' : personName('Manager name')),
     managerEmail: form.managerEmail.trim()
       ? check(form.managerEmail, email, (value) => (same(value, form.email) ? 'The manager’s email must be different from the developer’s email.' : ''))
       : '',

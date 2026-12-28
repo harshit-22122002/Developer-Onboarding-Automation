@@ -131,9 +131,12 @@ public class AutomationManagementService
             throw AppException.Invalid(request.StartedAt == default ? "startedAt" : "completedAt", "The task result needs a start and an end time.");
         }
 
-        if (request.CompletedAt.ToUniversalTime() < request.StartedAt.ToUniversalTime())
+        var startedAt = request.StartedAt;
+        var completedAt = request.CompletedAt;
+        if (completedAt.ToUniversalTime() < startedAt.ToUniversalTime())
         {
-            throw AppException.Invalid("completedAt", "The task's end time cannot be before its start time.");
+            // Older agents can send a clock-corrected end time. Keep the result and use the start as the end.
+            completedAt = startedAt;
         }
 
         var status = request.Status;
@@ -170,8 +173,8 @@ public class AutomationManagementService
             Output = LogRedactor.Redact(request.Output, 20000),
             ErrorText = string.IsNullOrWhiteSpace(error) ? null : LogRedactor.Redact(error, 4000),
             ExitCode = request.ExitCode,
-            StartedAt = request.StartedAt,
-            CompletedAt = request.CompletedAt
+            StartedAt = startedAt,
+            CompletedAt = completedAt
         });
         if (status == TaskStates.Failed)
         {

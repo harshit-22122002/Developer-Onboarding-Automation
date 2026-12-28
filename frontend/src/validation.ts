@@ -22,6 +22,7 @@ export const personName = (label: string): Rule => (value) => {
 export const meaningful = (label: string): Rule => (value) =>
   !value.trim() || /[\p{L}\p{Nd}]/u.test(value) ? '' : `${label} must include at least one letter or number.`
 
+// Keep these patterns aligned with Validation.cs and mailer/template.mjs; tests/contact-cases.json is the shared list.
 const LOCAL = "[\\p{L}\\p{Nd}!#$%&'*+/=?^_`{|}~-]+"
 const LABEL = '[\\p{L}\\p{Nd}](?:[\\p{L}\\p{Nd}-]*[\\p{L}\\p{Nd}])?'
 const EMAIL = new RegExp(`^${LOCAL}(?:\\.${LOCAL})*@${LABEL}(?:\\.${LABEL})+$`, 'u')
@@ -63,6 +64,7 @@ export const employeeCode: Rule = (value) => {
 
 export const EMPLOYMENT_TYPES = ['Full-time', 'Part-time', 'Contract', 'Intern']
 
+// Keep this pattern aligned with DeveloperService.PhonePattern; tests/contact-cases.json is the shared list.
 export const phone: Rule = (value) => {
   const text = value.trim()
   if (!text) return ''

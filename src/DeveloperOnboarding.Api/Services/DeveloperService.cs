@@ -81,7 +81,7 @@ public class DeveloperService
 
         if (profile is not null)
         {
-            ApplyProfile(user.Developer, profile, normalized);
+            ApplyProfile(user.Developer, profile, normalized, creating: true);
         }
 
         // One save keeps the login, the developer profile, the project assignments and the welcome email together.
@@ -175,9 +175,18 @@ public class DeveloperService
             Require(request.StartDate, "startDate", "Choose a start date.");
         }
 
-        ApplyProfile(developer, request, email);
+        ApplyProfile(developer, request, email, creating: false);
         developer.User.Email = email;
-        developer.FullName = request.FullName?.Trim() ?? developer.FullName;
+        if (request.FullName is not null)
+        {
+            var fullName = request.FullName.Trim();
+            if (fullName != developer.FullName)
+            {
+                EnsurePersonName(fullName, "fullName", "Full name");
+            }
+
+            developer.FullName = fullName;
+        }
         developer.EmployeeCode = code;
         developer.User.IsActive = request.IsActive;
         developer.Revision = revision;
@@ -228,6 +237,45 @@ public class DeveloperService
         }
     }
 
+    private static string AssignText(string current, string? requested, string field, string label, bool creating, bool meaningful)
+    {
+        if (requested is null)
+        {
+            return current;
+        }
+
+        var value = requested.Trim();
+        if (value.Length > 0 && (creating || value != current))
+        {
+            if (meaningful)
+            {
+                EnsureMeaningful(value, field, label);
+            }
+            else
+            {
+                EnsurePersonName(value, field, label);
+            }
+        }
+
+        return value;
+    }
+
+    private static void EnsureMeaningful(string value, string field, string label)
+    {
+        if (!System.Text.RegularExpressions.Regex.IsMatch(value, @"[\p{L}\p{Nd}]"))
+        {
+            throw AppException.Invalid(field, $"{label} must include at least one letter or number.");
+        }
+    }
+
+    private static void EnsurePersonName(string value, string field, string label)
+    {
+        if (!new PersonNameAttribute().IsValid(value))
+        {
+            throw AppException.Invalid(field, $"{label} can contain only letters, spaces, apostrophes, hyphens and full stops.");
+        }
+    }
+
     private static void KeepFilled(string current, string? requested, string field, string message)
     {
         if (current.Length > 0 && requested is not null)
@@ -236,12 +284,13 @@ public class DeveloperService
         }
     }
 
-    private static void ApplyProfile(Developer developer, DeveloperProfileRequest request, string email)
+    private static void ApplyProfile(Developer developer, DeveloperProfileRequest request, string email, bool creating)
     {
         if (request.PhoneNumber?.Trim() is { } phone)
         {
             var digits = phone.Count(char.IsAsciiDigit);
-            if (phone.Length > 0 && (!PhonePattern.IsMatch(phone) || digits is < 7 or > 15))
+            if (phone.Length > 0 && (creating || phone != developer.PhoneNumber)
+                && (!PhonePattern.IsMatch(phone) || digits is < 7 or > 15))
             {
                 throw AppException.Invalid("phoneNumber", "Enter a valid phone number with 7 to 15 digits, such as +91 98765 43210.");
             }
@@ -281,11 +330,11 @@ public class DeveloperService
             }
         }
 
-        developer.JobTitle = request.JobTitle?.Trim() ?? developer.JobTitle;
-        developer.Department = request.Department?.Trim() ?? developer.Department;
-        developer.Team = request.Team?.Trim() ?? developer.Team;
-        developer.Location = request.Location?.Trim() ?? developer.Location;
-        developer.ManagerName = request.ManagerName?.Trim() ?? developer.ManagerName;
+        developer.JobTitle = AssignText(developer.JobTitle, request.JobTitle, "jobTitle", "Job title", creating, meaningful: true);
+        developer.Department = AssignText(developer.Department, request.Department, "department", "Department", creating, meaningful: true);
+        developer.Team = AssignText(developer.Team, request.Team, "team", "Team", creating, meaningful: true);
+        developer.Location = AssignText(developer.Location, request.Location, "location", "Location", creating, meaningful: true);
+        developer.ManagerName = AssignText(developer.ManagerName, request.ManagerName, "managerName", "Manager name", creating, meaningful: false);
         developer.ManagerEmail = request.ManagerEmail?.Trim().ToLowerInvariant() ?? developer.ManagerEmail;
         if (developer.ManagerEmail == email)
         {
