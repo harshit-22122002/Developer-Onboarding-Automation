@@ -17,6 +17,7 @@ public class DeveloperService
     private readonly IRepository<Project> _projects;
     private readonly IRepository<Device> _devices;
     private readonly IRepository<OnboardingTask> _tasks;
+    private readonly ProjectChangeService _changes;
     private readonly ILogger<DeveloperService> _logger;
     private readonly PasswordHasher<User> _passwordHasher = new();
 
@@ -27,8 +28,10 @@ public class DeveloperService
         IRepository<Project> projects,
         IRepository<Device> devices,
         IRepository<OnboardingTask> tasks,
+        ProjectChangeService changes,
         ILogger<DeveloperService> logger)
     {
+        _changes = changes;
         _developers = developers;
         _users = users;
         _roles = roles;
@@ -52,7 +55,7 @@ public class DeveloperService
         var normalized = email.Trim().ToLowerInvariant();
         if (await _users.Query().AnyAsync(item => item.Email == normalized))
         {
-            throw AppException.Conflict("Email is already registered.");
+            throw AppException.Taken("email", "Email is already registered.");
         }
 
         var code = await ResolveEmployeeCodeAsync(employeeCode?.Trim());
@@ -81,7 +84,7 @@ public class DeveloperService
         {
             if (await EmployeeCodeExistsAsync(requestedCode))
             {
-                throw AppException.Conflict("Employee code is already in use.");
+                throw AppException.Taken("employeeCode", "Employee code is already in use.");
             }
 
             return requestedCode;
@@ -102,14 +105,14 @@ public class DeveloperService
 
     public async Task<DeveloperDto> CreateAsync(CreateDeveloperRequest request)
     {
-        var projectIds = request.ProjectIds.Distinct().ToList();
+        var projectIds = (request.ProjectIds ?? new List<int>()).Distinct().ToList();
         if (await _projects.Query().CountAsync(item => projectIds.Contains(item.ProjectId) && !item.IsArchived) != projectIds.Count)
         {
-            throw AppException.BadRequest("One or more projects do not exist.");
+            throw AppException.Invalid("projectIds", "One or more projects do not exist.");
         }
 
         var user = await CreateAccountAsync(request.Email, request.Password, request.FullName, request.EmployeeCode, projectIds);
-        return await GetAsync(user.Developer!.DeveloperId);
+        return await GetAsync(user.Developer!.DeveloperId) with { Warnings = await _changes.ConflictsAsync(projectIds) };
     }
 
     public async Task<DeveloperDto> UpdateAsync(int developerId, UpdateDeveloperRequest request)
@@ -118,32 +121,58 @@ public class DeveloperService
         var email = request.Email.Trim().ToLowerInvariant();
         var code = request.EmployeeCode.Trim();
 
+        var revision = Revisions.Next(developer.Revision, request.Revision, "developer");
         if (await _users.Query().AnyAsync(item => item.Email == email && item.UserId != developer.UserId))
         {
-            throw AppException.Conflict("Email is already registered.");
+            throw AppException.Taken("email", "Email is already registered.");
         }
 
         if (await _developers.Query().AnyAsync(item => item.EmployeeCode == code && item.DeveloperId != developerId))
         {
-            throw AppException.Conflict("Employee code is already in use.");
+            throw AppException.Taken("employeeCode", "Employee code is already in use.");
         }
 
         if (!string.IsNullOrEmpty(request.NewPassword))
         {
-            PasswordPolicy.Ensure(request.NewPassword);
+            PasswordPolicy.Ensure(request.NewPassword, "newPassword");
+        }
+
+        var deactivating = developer.User.IsActive && !request.IsActive;
+        if (developer.User.Email != email || deactivating || !string.IsNullOrEmpty(request.NewPassword))
+        {
+            developer.User.SessionVersion++;
         }
 
         developer.User.Email = email;
         developer.FullName = request.FullName?.Trim() ?? string.Empty;
         developer.EmployeeCode = code;
         developer.User.IsActive = request.IsActive;
+        developer.Revision = revision;
         if (!string.IsNullOrEmpty(request.NewPassword))
         {
             developer.User.PasswordHash = _passwordHasher.HashPassword(developer.User, request.NewPassword);
+            developer.User.FailedLoginCount = 0;
+            developer.User.LockedUntil = null;
+        }
+
+        if (deactivating)
+        {
+            await CloseAccessAsync(developerId);
         }
 
         await _developers.SaveAsync();
         return await GetAsync(developerId);
+    }
+
+    /// <summary>Revokes the developer's devices and closes their open tasks.</summary>
+    private async Task CloseAccessAsync(int developerId)
+    {
+        var devices = await _devices.Query().Where(item => item.DeveloperId == developerId && item.RevokedAt == null).ToListAsync();
+        devices.ForEach(item => item.RevokedAt = DateTime.UtcNow);
+        var openTasks = await _tasks.Query()
+            .Where(item => item.Plan.DeveloperId == developerId && TaskStates.Open.Contains(item.Status))
+            .ToListAsync();
+        openTasks.ForEach(item => item.Skip("The developer account was deactivated."));
     }
 
     /// <summary>Removes the account, or deactivates it when audit history must be kept.</summary>
@@ -156,12 +185,9 @@ public class DeveloperService
         if (hasHistory)
         {
             developer.User.IsActive = false;
-            var devices = await _devices.Query().Where(item => item.DeveloperId == developerId && item.RevokedAt == null).ToListAsync();
-            devices.ForEach(item => item.RevokedAt = DateTime.UtcNow);
-            var openTasks = await _tasks.Query()
-                .Where(item => item.Plan.DeveloperId == developerId && TaskStates.Open.Contains(item.Status))
-                .ToListAsync();
-            openTasks.ForEach(item => item.Status = TaskStates.Skipped);
+            developer.User.SessionVersion++;
+            developer.Revision++;
+            await CloseAccessAsync(developerId);
             await _developers.SaveAsync();
             _logger.LogInformation("Developer {DeveloperId} deactivated and devices revoked", developerId);
             return "Developer has onboarding history, so the account was deactivated and its devices were revoked.";
@@ -190,6 +216,7 @@ public class DeveloperService
                 item.EmployeeCode,
                 item.OnboardingStatus,
                 item.User.IsActive,
+                item.Revision,
                 Connected = item.Devices.Count(device => device.RevokedAt == null && device.Connection != null && device.Connection.LastHeartbeat >= cutoff),
                 Devices = item.Devices.Count(device => device.RevokedAt == null),
                 Projects = item.DeveloperProjects
@@ -216,6 +243,7 @@ public class DeveloperService
             item.Connected, item.Devices,
             counts.TryGetValue(item.DeveloperId, out var count) ? count.Completed : 0,
             count?.Total ?? 0,
-            item.Projects)).ToList();
+            item.Projects,
+            item.Revision)).ToList();
     }
 }

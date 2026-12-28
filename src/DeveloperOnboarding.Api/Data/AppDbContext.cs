@@ -65,6 +65,7 @@ public class AppDbContext : DbContext
             entity.Property(item => item.FullName).HasMaxLength(150);
             entity.Property(item => item.EmployeeCode).HasMaxLength(30);
             entity.Property(item => item.OnboardingStatus).HasMaxLength(30);
+            entity.Property(item => item.Revision).IsConcurrencyToken();
             entity.HasIndex(item => item.EmployeeCode).IsUnique();
             entity.HasOne(item => item.User).WithOne(user => user.Developer).HasForeignKey<Developer>(item => item.UserId);
         });
@@ -75,6 +76,8 @@ public class AppDbContext : DbContext
             entity.Property(item => item.Name).HasMaxLength(150);
             entity.Property(item => item.Description).HasMaxLength(1000);
             entity.Property(item => item.Instructions).HasMaxLength(4000);
+            entity.Property(item => item.FolderName).HasMaxLength(60);
+            entity.Property(item => item.Revision).IsConcurrencyToken();
         });
 
         model.Entity<DeveloperProject>(entity =>
@@ -91,6 +94,8 @@ public class AppDbContext : DbContext
             entity.Property(item => item.Url).HasMaxLength(500);
             entity.Property(item => item.Branch).HasMaxLength(100);
             entity.Property(item => item.DependencyType).HasMaxLength(20);
+            entity.Property(item => item.WorkingFolder).HasMaxLength(200);
+            entity.Property(item => item.Revision).IsConcurrencyToken();
         });
 
         model.Entity<SoftwareRequirement>(entity =>
@@ -102,6 +107,7 @@ public class AppDbContext : DbContext
             entity.Property(item => item.RequiredVersion).HasMaxLength(30);
             entity.Property(item => item.VersionRule).HasMaxLength(20);
             entity.Property(item => item.ApprovedSource).HasMaxLength(200);
+            entity.Property(item => item.Revision).IsConcurrencyToken();
             entity.HasIndex(item => new { item.ProjectId, item.SoftwareKey }).IsUnique();
         });
 
@@ -109,6 +115,7 @@ public class AppDbContext : DbContext
         {
             entity.HasKey(item => item.EnvironmentVariableId);
             entity.Property(item => item.Name).HasMaxLength(100);
+            entity.Property(item => item.Revision).IsConcurrencyToken();
             entity.HasIndex(item => new { item.ProjectId, item.Name }).IsUnique();
             entity.HasOne(item => item.Project).WithMany(project => project.EnvironmentVariables).HasForeignKey(item => item.ProjectId);
         });
@@ -160,6 +167,7 @@ public class AppDbContext : DbContext
             entity.HasKey(item => item.PlanId);
             entity.Property(item => item.Source).HasMaxLength(60);
             entity.Property(item => item.Status).HasMaxLength(20);
+            entity.Property(item => item.OutdatedReason).HasMaxLength(300);
             entity.HasOne(item => item.Project).WithMany(project => project.AIPlans).HasForeignKey(item => item.ProjectId).OnDelete(DeleteBehavior.Restrict);
             entity.HasOne(item => item.Developer).WithMany(developer => developer.AIPlans).HasForeignKey(item => item.DeveloperId).OnDelete(DeleteBehavior.Restrict);
             entity.HasOne(item => item.Scan).WithMany().HasForeignKey(item => item.ScanId).OnDelete(DeleteBehavior.Restrict);
@@ -174,6 +182,9 @@ public class AppDbContext : DbContext
             entity.Property(item => item.Status).HasMaxLength(30).IsConcurrencyToken();
             entity.Property(item => item.ParametersHash).HasMaxLength(64);
             entity.Property(item => item.EnvironmentVariablesHash).HasMaxLength(64);
+            entity.Property(item => item.WorkingFolder).HasMaxLength(200);
+            entity.Property(item => item.RepositoryFolder).HasMaxLength(60);
+            entity.Property(item => item.StatusNote).HasMaxLength(400);
             entity.HasIndex(item => item.Status);
             entity.HasOne(item => item.Plan).WithMany(plan => plan.Tasks).HasForeignKey(item => item.PlanId);
         });

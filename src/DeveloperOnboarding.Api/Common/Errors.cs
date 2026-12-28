@@ -6,12 +6,20 @@ namespace DeveloperOnboarding.Api.Common;
 /// <summary>Expected business errors. The message is safe to show to the caller.</summary>
 public class AppException : Exception
 {
-    public AppException(int statusCode, string message) : base(message)
+    public AppException(int statusCode, string message, string? field = null) : base(message)
     {
         StatusCode = statusCode;
+        Field = field;
     }
 
     public int StatusCode { get; }
+
+    /// <summary>The request field the error belongs to, so the form can show it beside that field.</summary>
+    public string? Field { get; }
+
+    public static AppException Invalid(string field, string message) => new(StatusCodes.Status400BadRequest, message, field);
+    public static AppException Taken(string field, string message) => new(StatusCodes.Status409Conflict, message, field);
+    public static AppException TooManyRequests(string message) => new(StatusCodes.Status429TooManyRequests, message);
 
     public static AppException BadRequest(string message) => new(StatusCodes.Status400BadRequest, message);
     public static AppException Unauthorized(string message) => new(StatusCodes.Status401Unauthorized, message);
@@ -34,6 +42,7 @@ public class GlobalExceptionHandler : IExceptionHandler
         var (status, message) = exception switch
         {
             AppException app => (app.StatusCode, app.Message),
+            DbUpdateConcurrencyException => (StatusCodes.Status409Conflict, "Someone else changed this at the same time. Reload and try again."),
             DbUpdateException => (StatusCodes.Status409Conflict, "The change conflicts with existing data."),
             _ => (StatusCodes.Status500InternalServerError, "An unexpected error occurred.")
         };
@@ -48,7 +57,10 @@ public class GlobalExceptionHandler : IExceptionHandler
         }
 
         context.Response.StatusCode = status;
-        await context.Response.WriteAsJsonAsync(new { message, traceId = context.TraceIdentifier }, cancellationToken);
+        var errors = exception is AppException { Field: { } field }
+            ? new Dictionary<string, string[]> { [field] = new[] { message } }
+            : null;
+        await context.Response.WriteAsJsonAsync(new { message, errors, traceId = context.TraceIdentifier }, cancellationToken);
         return true;
     }
 }

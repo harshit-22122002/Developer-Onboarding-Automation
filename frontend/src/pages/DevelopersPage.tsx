@@ -1,84 +1,36 @@
 import { useState } from 'react'
-import type { ChangeEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
+import { TextField, useValidation } from '../forms'
 import { Icon } from '../icons'
 import type { Developer, Project } from '../types'
-import { Badge, Drawer, IconButton, Messages, Page, Panel, PasswordRules, Person, Pills, Table, labelOf, send, useAction, useApi } from '../ui'
-
-interface DeveloperForm {
-  email: string
-  fullName: string
-  employeeCode: string
-  password: string
-  newPassword: string
-  isActive: boolean
-  projectIds: number[]
-}
-
-type TextField = 'email' | 'fullName' | 'employeeCode' | 'password' | 'newPassword'
-
-const EMPTY: DeveloperForm = { email: '', fullName: '', employeeCode: '', password: '', newPassword: '', isActive: true, projectIds: [] }
+import { Badge, Drawer, IconButton, Messages, Page, Panel, PasswordRules, Person, Pills, Table, Warnings, labelOf, send, useAction, useApi } from '../ui'
+import { check, email, employeeCode, maxLength, password, required, singleLine } from '../validation'
 
 export default function DevelopersPage() {
   const developers = useApi<Developer[]>('/api/developers')
   const projects = useApi<Project[]>('/api/projects')
   const action = useAction()
   const [params, setParams] = useSearchParams()
-  const [open, setOpen] = useState(params.has('new'))
-  const [editingId, setEditingId] = useState<number | null>(null)
-  const [form, setForm] = useState(EMPTY)
+  const [editing, setEditing] = useState<Developer | 'new' | null>(params.has('new') ? 'new' : null)
   const [filter, setFilter] = useState('')
-
-  const set = (field: TextField) => (event: ChangeEvent<HTMLInputElement>) => setForm({ ...form, [field]: event.target.value })
+  const [warnings, setWarnings] = useState<string[]>([])
 
   function close() {
-    setOpen(false)
-    setEditingId(null)
-    setForm(EMPTY)
+    setEditing(null)
     if (params.has('new')) setParams({}, { replace: true })
   }
 
-  function cancel() {
+  function open(target: Developer | 'new') {
     action.clear()
+    setWarnings([])
+    setEditing(target)
+  }
+
+  function saved(message: string, developer: Developer) {
     close()
-  }
-
-  function add() {
-    action.clear()
-    setEditingId(null)
-    setForm(EMPTY)
-    setOpen(true)
-  }
-
-  function edit(item: Developer) {
-    action.clear()
-    setEditingId(item.developerId)
-    setForm({ ...EMPTY, email: item.email, fullName: item.fullName, employeeCode: item.employeeCode, isActive: item.isActive })
-    setOpen(true)
-  }
-
-  function toggleProject(id: number) {
-    const projectIds = form.projectIds.includes(id) ? form.projectIds.filter((item) => item !== id) : [...form.projectIds, id]
-    setForm({ ...form, projectIds })
-  }
-
-  async function submit() {
-    const saved = await action.run(
-      () => (editingId
-        ? send(`/api/developers/${editingId}`, 'PUT', {
-          email: form.email, fullName: form.fullName, employeeCode: form.employeeCode,
-          isActive: form.isActive, newPassword: form.newPassword || null,
-        })
-        : send('/api/developers', 'POST', {
-          email: form.email, fullName: form.fullName, employeeCode: form.employeeCode || null,
-          password: form.password, projectIds: form.projectIds,
-        })),
-      editingId ? 'Developer updated.' : 'Developer account created.',
-    )
-    if (saved) {
-      close()
-      developers.reload()
-    }
+    setWarnings(developer.warnings ?? [])
+    action.run(async () => undefined, message)
+    developers.reload()
   }
 
   async function remove(item: Developer) {
@@ -97,9 +49,11 @@ export default function DevelopersPage() {
     <Page
       title="Developers"
       subtitle="Create accounts, assign projects and follow each developer’s onboarding."
-      actions={<button type="button" className="primary" onClick={add}><Icon name="plus" small />Add developer</button>}
+      actions={<button type="button" className="primary" onClick={() => open('new')}><Icon name="plus" small />Add developer</button>}
     >
-      <Messages error={(open ? '' : action.error) || developers.error || projects.error} message={action.message} />
+      <Messages error={action.error} message={action.message} />
+      <Messages error={developers.error || projects.error} onRetry={() => { developers.reload(); projects.reload() }} />
+      <Warnings title="Check these software conflicts" items={warnings} />
       <Pills
         label="Filter by onboarding status"
         value={filter}
@@ -122,54 +76,116 @@ export default function DevelopersPage() {
               <td><Badge value={item.onboardingStatus} /></td>
               <td><Badge value={item.isActive ? 'Active' : 'Inactive'} /></td>
               <td className="actions">
-                <IconButton icon="edit" label={`Edit ${item.email}`} onClick={() => edit(item)} />
+                <IconButton icon="edit" label={`Edit ${item.email}`} onClick={() => open(item)} />
                 <IconButton icon="trash" danger label={`Remove ${item.email}`} onClick={() => remove(item)} disabled={action.busy} />
               </td>
             </tr>
-          )) ?? null}
+          )) ?? (developers.error ? [] : null)}
         />
       </Panel>
-      {open ? (
-        <Drawer
-          title={editingId ? 'Edit developer' : 'Add developer'}
-          submitLabel={editingId ? 'Save changes' : 'Create developer'}
-          action={action}
-          onClose={cancel}
-          onSubmit={submit}
-        >
-          <label>Full name<input value={form.fullName} onChange={set('fullName')} maxLength={150} /></label>
-          <label>Work email<input type="email" value={form.email} onChange={set('email')} required /></label>
-          <label>Employee code
-            <input value={form.employeeCode} onChange={set('employeeCode')} required={Boolean(editingId)} placeholder={editingId ? '' : 'Generated automatically'} />
-          </label>
-          {editingId ? (
-            <>
-              <label>New password<input type="password" value={form.newPassword} onChange={set('newPassword')} minLength={8} placeholder="Leave empty to keep" autoComplete="new-password" /></label>
-              {form.newPassword ? <PasswordRules password={form.newPassword} /> : null}
-              <label className="check">
-                <input type="checkbox" checked={form.isActive} onChange={(event) => setForm({ ...form, isActive: event.target.checked })} />
-                Account active
-              </label>
-            </>
-          ) : (
-            <>
-              <label>Temporary password<input type="password" value={form.password} onChange={set('password')} required minLength={8} autoComplete="new-password" /></label>
-              <PasswordRules password={form.password} />
-              {projects.data?.length ? (
-                <fieldset>
-                  <legend>Assign projects</legend>
-                  {projects.data.map((project) => (
-                    <label key={project.projectId} className="check">
-                      <input type="checkbox" checked={form.projectIds.includes(project.projectId)} onChange={() => toggleProject(project.projectId)} />
-                      {project.name}
-                    </label>
-                  ))}
-                </fieldset>
-              ) : null}
-            </>
-          )}
-        </Drawer>
+      {editing ? (
+        <DeveloperDrawer
+          developer={editing === 'new' ? null : editing}
+          others={(all ?? []).filter((item) => editing === 'new' || item.developerId !== editing.developerId)}
+          projects={projects.data ?? []}
+          onClose={close}
+          onSaved={saved}
+          onReload={() => { close(); developers.reload() }}
+        />
       ) : null}
     </Page>
+  )
+}
+
+interface DrawerInput {
+  developer: Developer | null
+  others: Developer[]
+  projects: Project[]
+  onClose: () => void
+  onSaved: (message: string, developer: Developer) => void
+  onReload: () => void
+}
+
+function DeveloperDrawer({ developer, others, projects, onClose, onSaved, onReload }: DrawerInput) {
+  const action = useAction()
+  const [form, setForm] = useState({
+    fullName: developer?.fullName ?? '', email: developer?.email ?? '', employeeCode: developer?.employeeCode ?? '', password: '', newPassword: '',
+  })
+  const [isActive, setIsActive] = useState(developer?.isActive ?? true)
+  const [projectIds, setProjectIds] = useState<number[]>([])
+  const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
+
+  const validation = useValidation(form, {
+    fullName: check(form.fullName, singleLine('Full name'), maxLength(150, 'Full name')),
+    email: check(form.email, email, (value) => (others.some((item) => same(item.email, value)) ? 'Email is already registered.' : '')),
+    employeeCode: check(form.employeeCode, developer ? required('Enter an employee code.') : () => '', employeeCode,
+      (value) => (value.trim() && others.some((item) => same(item.employeeCode, value)) ? 'Employee code is already in use.' : '')),
+    password: developer ? '' : password(form.password),
+    newPassword: form.newPassword ? password(form.newPassword) : '',
+  }, (field, value) => setForm((previous) => ({ ...previous, [field]: value })), action.fields)
+
+  function toggleProject(id: number) {
+    setProjectIds((previous) => (previous.includes(id) ? previous.filter((item) => item !== id) : [...previous, id]))
+  }
+
+  async function submit() {
+    if (!validation.validate()) return
+    const common = { email: form.email.trim(), fullName: form.fullName.trim() }
+    const result = await action.run(() => (developer
+      ? send<Developer>(`/api/developers/${developer.developerId}`, 'PUT', {
+        ...common, employeeCode: form.employeeCode.trim(), isActive, newPassword: form.newPassword || null, revision: developer.revision,
+      })
+      : send<Developer>('/api/developers', 'POST', {
+        ...common, employeeCode: form.employeeCode.trim() || null, password: form.password, projectIds,
+      })))
+    if (result) onSaved(developer ? 'Developer updated.' : 'Developer account created.', result.value)
+  }
+
+  const signsOut = developer && (form.newPassword || !same(form.email, developer.email))
+
+  return (
+    <Drawer
+      title={developer ? 'Edit developer' : 'Add developer'}
+      submitLabel={developer ? 'Save changes' : 'Create developer'}
+      action={action}
+      onClose={onClose}
+      onSubmit={submit}
+      hideError={validation.showsServerError}
+      onReload={developer ? onReload : undefined}
+    >
+      <TextField label="Full name" optional counter={150} binding={validation.field('fullName')} autoComplete="off" />
+      <TextField label="Work email" type="email" binding={validation.field('email')} placeholder="name@company.com" autoComplete="off" />
+      <TextField label="Employee code" optional={!developer} counter={30} binding={validation.field('employeeCode')}
+        placeholder={developer ? '' : 'Generated automatically'} hint={developer ? undefined : 'Leave empty to generate one.'} autoComplete="off" />
+      {developer ? (
+        <>
+          <TextField label="New password" optional type="password" binding={validation.field('newPassword')} placeholder="Leave empty to keep" autoComplete="new-password" />
+          {form.newPassword ? <PasswordRules password={form.newPassword} /> : null}
+          <label className="check">
+            <input type="checkbox" checked={isActive} onChange={(event) => setIsActive(event.target.checked)} />
+            Account active
+          </label>
+          {developer.isActive && !isActive ? (
+            <p className="alert warn">Deactivating signs this developer out, disconnects their computers and skips their open tasks.</p>
+          ) : signsOut ? <p className="alert warn">Saving signs this developer out of their current sessions.</p> : null}
+        </>
+      ) : (
+        <>
+          <TextField label="Temporary password" type="password" binding={validation.field('password')} autoComplete="new-password" />
+          <PasswordRules password={form.password} />
+          {projects.length ? (
+            <fieldset>
+              <legend>Assign projects</legend>
+              {projects.map((project) => (
+                <label key={project.projectId} className="check">
+                  <input type="checkbox" checked={projectIds.includes(project.projectId)} onChange={() => toggleProject(project.projectId)} />
+                  {project.name}
+                </label>
+              ))}
+            </fieldset>
+          ) : null}
+        </>
+      )}
+    </Drawer>
   )
 }

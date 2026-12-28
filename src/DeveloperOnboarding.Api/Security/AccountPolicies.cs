@@ -15,11 +15,11 @@ public static class PasswordPolicy
         && password.Any(char.IsDigit)
         && password.Any(character => !char.IsLetterOrDigit(character));
 
-    public static void Ensure(string password)
+    public static void Ensure(string password, string field = "password")
     {
         if (!IsStrong(password))
         {
-            throw AppException.BadRequest(Requirement);
+            throw AppException.Invalid(field, Requirement);
         }
     }
 }
@@ -40,6 +40,8 @@ public class RegistrationPolicy
             .ToArray();
     }
 
+    public IReadOnlyList<string> AllowedDomains => _domains;
+
     public void Ensure(string email)
     {
         if (_domains.Length == 0)
@@ -50,7 +52,7 @@ public class RegistrationPolicy
         var domain = email.Trim().ToLowerInvariant().Split('@').Last();
         if (!_domains.Contains(domain))
         {
-            throw AppException.BadRequest($"Use your company email address ({string.Join(", ", _domains.Select(item => "@" + item))}).");
+            throw AppException.Invalid("email", $"Use your company email address ({string.Join(", ", _domains.Select(item => "@" + item))}).");
         }
     }
 }

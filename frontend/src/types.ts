@@ -13,6 +13,7 @@ export interface Session {
 export type CurrentUser = Omit<Session, 'token'> & { isActive: boolean }
 
 export interface RegisterPayload {
+  fullName?: string
   email: string
   password: string
 }
@@ -34,6 +35,8 @@ export interface Developer {
   completedTasks: number
   totalTasks: number
   projects: ProjectRef[]
+  revision: number
+  warnings?: string[] | null
 }
 
 export interface Project {
@@ -53,6 +56,8 @@ export interface Repository {
   url: string
   branch: string
   dependencyType: string
+  workingFolder: string
+  revision: number
 }
 
 export interface Requirement {
@@ -64,6 +69,8 @@ export interface Requirement {
   requiredVersion: string
   versionRule: string
   approvedSource: string
+  revision: number
+  warnings?: string[] | null
 }
 
 export interface AssignedDeveloper {
@@ -83,6 +90,9 @@ export interface ProjectDetail {
   requirements: Requirement[]
   developers: AssignedDeveloper[]
   environmentVariables: EnvironmentVariable[]
+  revision: number
+  folderName: string
+  warnings?: string[] | null
 }
 
 export interface EnvironmentVariable {
@@ -90,6 +100,7 @@ export interface EnvironmentVariable {
   projectId: number
   name: string
   value: string | null
+  revision: number
 }
 
 export interface CatalogOption {
@@ -97,8 +108,20 @@ export interface CatalogOption {
   name: string
 }
 
+export interface VersionRange {
+  oldest: string
+  newest: string
+  majors: number[] | null
+  description: string
+}
+
+export interface RegistrationOptions {
+  enabled: boolean
+  allowedDomains: string[]
+}
+
 export interface Catalog {
-  software: (CatalogOption & { approvedSource: string })[]
+  software: (CatalogOption & { approvedSource: string; sideBySide: boolean; available: VersionRange | null })[]
   settings: (CatalogOption & { description: string })[]
   versionRules: string[]
   dependencyTypes: string[]
@@ -121,6 +144,8 @@ export interface Device {
   agentVersion: string | null
   scanRequested: boolean
   lastScanAt: string | null
+  scanExpired: boolean
+  scanIsStale: boolean
 }
 
 export interface InstalledSoftware {
@@ -164,6 +189,7 @@ export interface EnvironmentAnalysis {
   actionsRequired: number
   source: string
   items: AnalysisItem[]
+  warnings?: string[] | null
 }
 
 export type TaskStatus =
@@ -197,6 +223,8 @@ export interface Task {
   developerEmail: string
   deviceId: number
   machineName: string
+  statusNote: string | null
+  canOverwriteLocalValues: boolean
 }
 
 export interface Approval {
@@ -247,6 +275,8 @@ export interface Plan {
   status: string
   createdAt: string
   tasks: Task[]
+  outdatedReason: string | null
+  warnings?: string[] | null
 }
 
 export interface ActivityItem {
@@ -287,4 +317,5 @@ export interface DeveloperDashboardData {
   failedTasks: number
   totalTasks: number
   recentActivity: ActivityItem[]
+  outdatedPlans: number
 }

@@ -26,6 +26,7 @@ public class EnvironmentController : ControllerBase
 
 [ApiController]
 [Route("api/ai")]
+[Microsoft.AspNetCore.RateLimiting.EnableRateLimiting(RateLimits.Analysis)]
 public class AIController : ControllerBase
 {
     private readonly PlanService _plans;

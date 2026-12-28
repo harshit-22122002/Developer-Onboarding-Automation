@@ -59,7 +59,7 @@ Swagger UI is available at `http://localhost:5003/swagger`.
 dotnet user-secrets set "Gemini:ApiKey" "<your key>" --project src/DeveloperOnboarding.Api
 ```
 
-The model is set by `Gemini:Model` (default `gemini-3.5-flash-lite`). A busy or rate-limited model is tried three times. Without a key, or when a response fails validation, rule-based summaries and error advice are used and the screen shows `Source: Rules`.
+The model is set by `Gemini:Model` (default `gemini-3.5-flash-lite`). A busy or rate-limited model is tried three times within `Gemini:TimeoutSeconds` (30). After three failed requests Gemini is paused for two minutes. Without a key, or when a response fails validation, rule-based summaries and error advice are used and the screen shows `Source: Rules`.
 
 ## Connect the Local Agent
 
@@ -82,8 +82,9 @@ dotnet run --project src/DeveloperOnboarding.Agent -- --Agent:DryRun=false
 | `Agent:DryRun` | Report tasks as skipped without changing anything. |
 | `Agent:WorkspaceRoot` | Clone destination. Default `%USERPROFILE%\DevOnboarding`. |
 | `Agent:DataDirectory` | Device credential (DPAPI encrypted) and unsent results. Default `%LOCALAPPDATA%\DevOnboardingAgent`. |
+| `Agent:MinimumFreeDiskMb` | Free disk space required before installs and clones. Default 1024. |
 
-`--unpair` removes the stored credential.
+`--unpair` removes the stored credential. Pairing a computer that is already paired asks whether to replace it; `--replace` answers yes.
 
 ## Safety model
 
@@ -92,14 +93,15 @@ dotnet run --project src/DeveloperOnboarding.Agent -- --Agent:DryRun=false
 - A task runs only after the developer approves its current parameters, and is handed out once.
 - Installers that need administrator rights show their own Windows (UAC) prompt. Approval in the dashboard does not grant administrator access.
 - `InstallDependencies` for npm runs the package install scripts of the assigned repository, so only add repositories you trust.
-- Project environment variables are encrypted in the database and shown only to administrators. After approval the agent writes them to `.env` in each cloned repository, or in the project folder when there is no repository. Their values are kept out of task logs and AI prompts.
+- Project environment variables are encrypted in the database and shown only to administrators. After approval the agent writes them to `.env` in each cloned repository, or in the project folder when there is no repository. Their values are kept out of task logs and AI prompts. The agent refuses a `.env` tracked by Git and stops when local values differ, until the developer chooses to use the project's values.
 
 ## Known limitations
 
 - Replacing a newer Node.js with an older one (for example 22 to 20) is not automated: its installer refuses. The plan says so and the task fails with that reason; uninstall the newer version first.
 - Python versions are installed side by side and found through the `py` launcher.
 - The agent runs as a console application; it is not packaged as a Windows service or installer.
-- Sign out removes the token in the browser; an issued JWT stays valid until it expires.
+- Sign out removes the token in the browser; an issued JWT stays valid until it expires unless the password or email changes or the account is deactivated.
+- The supported version range of each tool is listed in `SoftwareCatalog` and needs updating as new major versions are released.
 
 ## Tests
 
@@ -129,6 +131,10 @@ The API package includes the React app, so one site serves both. Development set
 | `DataProtection__KeysPath` | Persistent, private folder for the keys that encrypt project environment variables. Without it the keys live in the service account's profile. If they are lost, the values must be entered again. |
 | `ForwardedHeaders__KnownProxies__0` | IP address of a reverse proxy that is not on the same machine. |
 | `Cors__Origins__0` | Only if the website is hosted on a different origin. |
+| `Onboarding__MaxFailedLogins`, `Onboarding__LockoutMinutes` | Account lockout. Default 5 attempts and 15 minutes. |
+| `Onboarding__ScanMaxAgeHours`, `Onboarding__ApprovalLifetimeHours` | How long a scan and an unused approval stay valid. Default 24 hours each. |
+| `Onboarding__ScanRequestTimeoutMinutes` | When an unanswered scan request expires. Default 5. |
+| `RateLimiting__AnalysisPermitsPerMinute` | AI requests per user per minute. Default 30. |
 
 Demo accounts and projects are seeded only in Development. Serve everything over HTTPS, either at the reverse proxy or with a Kestrel certificate. `GET /api/health` returns 503 when the database is unreachable. Set `Agent:ServerUrl` in the agent's `appsettings.json` to the HTTPS address.
 
@@ -136,7 +142,7 @@ Passwords need at least 8 characters with an upper-case letter, a lower-case let
 
 ### Not yet covered
 
-HTTPS certificate and hosting setup, CI/CD, backups, file or central logging, token revocation before expiry, list pagination, and an installer or Windows service for the agent.
+HTTPS certificate and hosting setup, CI/CD, backups, file or central logging, token revocation on sign-out, list pagination, and an installer or Windows service for the agent.
 
 ## Design artifacts
 

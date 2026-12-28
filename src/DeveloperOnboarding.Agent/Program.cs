@@ -7,11 +7,11 @@ using DeveloperOnboarding.Agent.Registration;
 using DeveloperOnboarding.Agent.Scanning;
 using Microsoft.Extensions.Options;
 
-// Usage: DeveloperOnboarding.Agent [--pair CODE] [--unpair]
+// Usage: DeveloperOnboarding.Agent [--pair CODE [--replace]] [--unpair]
 // Settings are read from the agent's own folder, not from whatever folder it was started in.
 var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
 {
-    Args = args,
+    Args = args.Where(arg => arg != "--replace").ToArray(),
     ContentRootPath = AppContext.BaseDirectory
 });
 builder.Services.Configure<AgentOptions>(builder.Configuration.GetSection("Agent"));
@@ -29,6 +29,7 @@ builder.Services.AddSingleton<IProcessRunner, ProcessRunner>();
 builder.Services.AddSingleton<IScriptRunner, PowerShellExecutionService>();
 builder.Services.AddSingleton<IVersionDetector, VersionDetector>();
 builder.Services.AddSingleton<EnvironmentScanner>();
+builder.Services.AddSingleton<IPreflight, Preflight>();
 builder.Services.AddSingleton<AutomationExecutor>();
 builder.Services.AddSingleton<ResultReporter>();
 builder.Services.AddSingleton<AgentRegistrationService>();
@@ -80,7 +81,28 @@ if (!string.IsNullOrWhiteSpace(pairingCode))
 {
     try
     {
-        await host.Services.GetRequiredService<AgentRegistrationService>().PairAsync(pairingCode, CancellationToken.None);
+        var registration = host.Services.GetRequiredService<AgentRegistrationService>();
+        try
+        {
+            await registration.PairAsync(pairingCode, CancellationToken.None, args.Contains("--replace"));
+        }
+        catch (BackendException ex) when (ex.StatusCode == System.Net.HttpStatusCode.Conflict)
+        {
+            if (Console.IsInputRedirected)
+            {
+                logger.LogError("{Message} Run the agent again with --pair CODE --replace to replace the old pairing.", ex.Message);
+                return 1;
+            }
+
+            Console.Write($"{ex.Message} Replace the old pairing and skip its open tasks? [y/N] ");
+            if (!string.Equals(Console.ReadLine()?.Trim(), "y", StringComparison.OrdinalIgnoreCase))
+            {
+                logger.LogInformation("Pairing cancelled.");
+                return 1;
+            }
+
+            await registration.PairAsync(pairingCode, CancellationToken.None, replaceExisting: true);
+        }
         // Results of the previous pairing are dropped only once the new one has worked.
         host.Services.GetRequiredService<ResultReporter>().Clear();
         logger.LogInformation("Paired with {Url}", options.ServerUrl);

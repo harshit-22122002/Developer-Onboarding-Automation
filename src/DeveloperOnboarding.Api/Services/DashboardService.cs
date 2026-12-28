@@ -49,7 +49,8 @@ public class DashboardService
     {
         var developers = await _developerService.GetAllAsync();
         var active = developers.Where(item => item.IsActive).ToList();
-        var activeTasks = _tasks.Query().Where(item => item.Plan.Status == AIPlan.Active);
+        var activeTasks = _tasks.Query().Where(item => item.Plan.Status == AIPlan.Active && !item.Plan.Project.IsArchived
+            && item.Plan.Developer.User.IsActive && item.Plan.Developer.DeveloperProjects.Any(link => link.ProjectId == item.Plan.ProjectId));
 
         var progress = await _projects.Query()
             .Where(item => !item.IsArchived)
@@ -81,7 +82,8 @@ public class DashboardService
             ?? throw AppException.NotFound("Developer profile was not found.");
         var cutoff = DateTime.UtcNow - AgentConnection.HeartbeatTimeout;
         var statuses = await _tasks.Query()
-            .Where(item => item.Plan.DeveloperId == developerId && item.Plan.Status == AIPlan.Active)
+            .Where(item => item.Plan.DeveloperId == developerId && item.Plan.Status == AIPlan.Active && !item.Plan.Project.IsArchived
+                && item.Plan.Developer.DeveloperProjects.Any(link => link.ProjectId == item.Plan.ProjectId))
             .Select(item => item.Status)
             .ToListAsync();
 
@@ -95,7 +97,10 @@ public class DashboardService
             statuses.Count(item => item == TaskStates.Completed),
             statuses.Count(item => item == TaskStates.Failed),
             statuses.Count,
-            await ActivityAsync(developerId, 10));
+            await ActivityAsync(developerId, 10),
+            await _plans.Query().CountAsync(item => item.DeveloperId == developerId && item.Status == AIPlan.Active
+                && item.OutdatedReason != null && item.Scan.Device.RevokedAt == null && !item.Project.IsArchived
+                && item.Developer.DeveloperProjects.Any(link => link.ProjectId == item.ProjectId)));
     }
 
     public async Task<List<ActivityDto>> GetHistoryAsync() =>

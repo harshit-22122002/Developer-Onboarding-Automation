@@ -11,7 +11,54 @@ public class GeminiOptions
     public string? ApiKey { get; set; }
     public string Model { get; set; } = "gemini-3.5-flash-lite";
     public string BaseUrl { get; set; } = "https://generativelanguage.googleapis.com/v1beta/";
-    public int TimeoutSeconds { get; set; } = 60;
+    /// <summary>Total time for one request, including retries.</summary>
+    public int TimeoutSeconds { get; set; } = 30;
+    public int FailuresBeforePause { get; set; } = 3;
+    public int PauseSeconds { get; set; } = 120;
+}
+
+/// <summary>Stops calling Gemini for a while after repeated failures, so users get rule-based answers at once.</summary>
+public class GeminiCircuitBreaker
+{
+    private readonly object _gate = new();
+    private int _failures;
+    private DateTime _pausedUntil = DateTime.MinValue;
+
+    public bool IsPaused
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return DateTime.UtcNow < _pausedUntil;
+            }
+        }
+    }
+
+    public void RecordSuccess()
+    {
+        lock (_gate)
+        {
+            _failures = 0;
+            _pausedUntil = DateTime.MinValue;
+        }
+    }
+
+    public bool RecordFailure(int limit, TimeSpan pause)
+    {
+        lock (_gate)
+        {
+            if (++_failures < Math.Max(1, limit))
+            {
+                return false;
+            }
+
+            _pausedUntil = DateTime.UtcNow + pause;
+            // After the pause a single failure pauses again.
+            _failures = Math.Max(0, limit - 1);
+            return true;
+        }
+    }
 }
 
 public interface IGenerativeClient
@@ -30,14 +77,16 @@ public class GeminiClient : IGenerativeClient
     private readonly HttpClient _http;
     private readonly GeminiOptions _options;
     private readonly ILogger<GeminiClient> _logger;
+    private readonly GeminiCircuitBreaker _breaker;
 
-    public GeminiClient(HttpClient http, IOptions<GeminiOptions> options, ILogger<GeminiClient> logger)
+    public GeminiClient(HttpClient http, IOptions<GeminiOptions> options, ILogger<GeminiClient> logger, GeminiCircuitBreaker? breaker = null)
     {
         _http = http;
         _options = options.Value;
         _logger = logger;
+        _breaker = breaker ?? new GeminiCircuitBreaker();
         _http.BaseAddress = new Uri(_options.BaseUrl);
-        _http.Timeout = TimeSpan.FromSeconds(_options.TimeoutSeconds);
+        _http.Timeout = Timeout.InfiniteTimeSpan;
     }
 
     public bool IsConfigured => !string.IsNullOrWhiteSpace(_options.ApiKey);
@@ -46,11 +95,29 @@ public class GeminiClient : IGenerativeClient
 
     public async Task<string?> GenerateJsonAsync(string operation, string prompt, CancellationToken cancellationToken = default)
     {
-        if (!IsConfigured)
+        if (!IsConfigured || _breaker.IsPaused)
         {
             return null;
         }
 
+        var answer = await TryGenerateAsync(operation, prompt, cancellationToken);
+        if (answer is not null)
+        {
+            _breaker.RecordSuccess();
+        }
+        else if (_breaker.RecordFailure(_options.FailuresBeforePause, TimeSpan.FromSeconds(_options.PauseSeconds)))
+        {
+            _logger.LogWarning("Gemini paused for {Seconds} seconds after repeated failures", _options.PauseSeconds);
+        }
+
+        return answer;
+    }
+
+    private async Task<string?> TryGenerateAsync(string operation, string prompt, CancellationToken outer)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(outer);
+        limit.CancelAfter(TimeSpan.FromSeconds(Math.Max(1, _options.TimeoutSeconds)));
+        var cancellationToken = limit.Token;
         var timer = Stopwatch.StartNew();
         try
         {
@@ -69,7 +136,7 @@ public class GeminiClient : IGenerativeClient
                 .Select(part => part.TryGetProperty("text", out var text) ? text.GetString() : null)
                 .LastOrDefault(text => !string.IsNullOrWhiteSpace(text));
         }
-        catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException or JsonException or KeyNotFoundException or InvalidOperationException or IndexOutOfRangeException)
+        catch (Exception exception) when (exception is HttpRequestException or OperationCanceledException or JsonException or KeyNotFoundException or InvalidOperationException or IndexOutOfRangeException)
         {
             _logger.LogWarning(exception, "Gemini {Operation} failed after {Elapsed} ms", operation, timer.ElapsedMilliseconds);
             return null;
@@ -104,7 +171,7 @@ public class GeminiClient : IGenerativeClient
             _logger.LogWarning("Gemini {Operation} was refused: {Reason}", operation,
                 LogRedactor.Redact(await response.Content.ReadAsStringAsync(cancellationToken), 1000));
             var temporary = response.StatusCode is HttpStatusCode.TooManyRequests or HttpStatusCode.InternalServerError
-                or HttpStatusCode.ServiceUnavailable;
+                or HttpStatusCode.ServiceUnavailable or HttpStatusCode.BadGateway or HttpStatusCode.GatewayTimeout;
             if (!temporary || attempt == MaxAttempts)
             {
                 return response;

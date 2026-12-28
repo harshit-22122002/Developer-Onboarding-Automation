@@ -18,9 +18,9 @@ public static class TaskValidator
             : !InputRules.IsValidBranch(task.Branch) ? "Invalid branch name."
             : ValidateFolders(task),
         TaskActions.InstallDependencies =>
-            task.DependencyType is DependencyTypes.Npm or DependencyTypes.DotNet
-                ? ValidateFolders(task)
-                : "Unsupported dependency type.",
+            task.DependencyType is not (DependencyTypes.Npm or DependencyTypes.DotNet) ? "Unsupported dependency type."
+            : !InputRules.IsValidSubfolder(task.WorkingFolder) ? "Invalid working folder."
+            : ValidateFolders(task),
         TaskActions.ConfigureSetting =>
             SoftwareCatalog.FindSetting(task.SettingKey) is null ? $"Setting '{task.SettingKey}' is not on the approved list." : null,
         TaskActions.WriteEnvFile => ValidateEnvFile(task),
@@ -41,13 +41,16 @@ public static class TaskValidator
         }
 
         var variables = task.EnvironmentVariables;
-        if (variables is not { Count: > 0 } || variables.Count > InputRules.MaxEnvironmentVariables)
+        var countIsValid = variables is not null && (task.RemoveManagedVariables
+            ? variables.Count == 0
+            : variables.Count is > 0 and <= InputRules.MaxEnvironmentVariables);
+        if (!countIsValid)
         {
             return "Invalid list of environment variables.";
         }
 
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var variable in variables)
+        foreach (var variable in variables!)
         {
             if (variable is null || !InputRules.IsValidEnvironmentName(variable.Name))
             {

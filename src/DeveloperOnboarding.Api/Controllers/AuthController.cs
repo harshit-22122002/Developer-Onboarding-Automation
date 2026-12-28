@@ -26,6 +26,10 @@ public class AuthController : ControllerBase
         Ok(await _authService.RegisterDeveloperAsync(request));
 
     [AllowAnonymous]
+    [HttpGet("registration")]
+    public ActionResult<RegistrationOptions> Registration() => Ok(_authService.GetRegistrationOptions());
+
+    [AllowAnonymous]
     [EnableRateLimiting(RateLimits.Credentials)]
     [HttpPost("login")]
     public async Task<ActionResult<AuthResponse>> Login(LoginRequest request)
@@ -45,8 +49,8 @@ public class AuthController : ControllerBase
     [HttpPost("change-password")]
     public async Task<IActionResult> ChangePassword(ChangePasswordRequest request)
     {
-        await _authService.ChangePasswordAsync(_currentUser.UserId, request);
-        return Ok(new { message = "Password changed." });
+        var session = await _authService.ChangePasswordAsync(_currentUser.UserId, request);
+        return Ok(new { message = "Password changed. Other sessions were signed out.", session });
     }
 
     [HttpPost("logout")]
@@ -57,4 +61,7 @@ public static class RateLimits
 {
     /// <summary>Applied to sign-in, registration and device pairing to slow down guessing.</summary>
     public const string Credentials = "credentials";
+
+    /// <summary>Limits AI analysis and plan generation per user.</summary>
+    public const string Analysis = "analysis";
 }

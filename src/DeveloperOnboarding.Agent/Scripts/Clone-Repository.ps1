@@ -16,7 +16,8 @@ if (-not (Get-Command git.exe -ErrorAction SilentlyContinue)) {
 # An existing clone is left exactly as the developer has it; it is only checked.
 if (Test-Path -LiteralPath (Join-Path $Destination '.git')) {
     $origin = & git -C $Destination remote get-url origin
-    if ($origin -ne $Url) { Stop-WithError 'The destination folder already contains a different repository.' }
+    $normalize = { param($value) ("$value".Trim().TrimEnd('/') -replace '\.git$', '') }
+    if ((& $normalize $origin) -ne (& $normalize $Url)) { Stop-WithError 'The destination folder already contains a different repository.' }
 
     $null = & git -C $Destination rev-parse --verify --quiet HEAD
     if ($LASTEXITCODE -ne 0) { Stop-WithError "$Destination holds an unfinished clone. Delete that folder, then retry." }
@@ -41,7 +42,10 @@ if (Test-Path -LiteralPath $partial) { Remove-Item -LiteralPath $partial -Recurs
 
 & git clone --branch $Branch --single-branch -- $Url $partial
 $code = $LASTEXITCODE
-if ($code -ne 0) { exit $code }
+if ($code -ne 0) {
+    if (Test-Path -LiteralPath $partial) { Remove-Item -LiteralPath $partial -Recurse -Force -ErrorAction SilentlyContinue }
+    exit $code
+}
 
 if (Test-Path -LiteralPath $Destination) { Remove-Item -LiteralPath $Destination -Force -ErrorAction Stop }
 Move-Item -LiteralPath $partial -Destination $Destination -ErrorAction Stop

@@ -12,6 +12,9 @@ public class AgentOptions
 
     public int CommandTimeoutMinutes { get; set; } = 30;
 
+    /// <summary>Free disk space required before installing or downloading. 0 turns the check off.</summary>
+    public int MinimumFreeDiskMb { get; set; } = 1024;
+
     /// <summary>When true, nothing on the computer is changed: approved tasks are reported as Skipped.</summary>
     public bool DryRun { get; set; }
 

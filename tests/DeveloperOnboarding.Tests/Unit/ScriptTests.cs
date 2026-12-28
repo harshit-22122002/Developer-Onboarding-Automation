@@ -46,13 +46,39 @@ public sealed class ScriptTests : IDisposable
     public void A_missing_tool_fails_the_task(string script, string name, string value)
     {
         File.WriteAllText(Path.Combine(_root, "package.json"), "{}");
+        File.WriteAllText(Path.Combine(_root, "app.csproj"), "<Project />");
         var arguments = script.StartsWith("Install") ? new[] { name, value, "-Directory", _root } : new[] { name, value };
 
         // Only Windows' own folder is on PATH, so git, npm and dotnet cannot be found.
         var result = Script(script, Environment.SystemDirectory, arguments);
 
         Assert.Equal(1, result.ExitCode);
-        Assert.NotEmpty(result.Error);
+        Assert.Matches("not installed|was not found", result.Error);
+    }
+
+    [Theory]
+    [InlineData("Npm", "No package.json")]
+    [InlineData("DotNet", "No .NET project")]
+    public void A_missing_dependency_file_fails_the_task(string type, string expected)
+    {
+        var result = Script("Install-Dependencies.ps1", null, "-Type", type, "-Directory", _root);
+
+        Assert.Equal(1, result.ExitCode);
+        Assert.Contains(expected, result.Error);
+    }
+
+    [Fact]
+    public void A_tracked_env_file_is_refused()
+    {
+        Git("init", _root);
+        File.WriteAllText(Path.Combine(_root, ".env"), "A=1");
+        Assert.Equal(0, Script("Check-EnvFile.ps1", null, "-Directory", _root).ExitCode);
+
+        Git("-C", _root, "add", ".env");
+        var result = Script("Check-EnvFile.ps1", null, "-Directory", _root);
+
+        Assert.Equal(1, result.ExitCode);
+        Assert.Contains("tracked by Git", result.Error);
     }
 
     private (int ExitCode, string Error) Clone(string url, string branch, string destination) =>

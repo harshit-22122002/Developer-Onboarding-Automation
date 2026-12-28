@@ -5,6 +5,7 @@ using DeveloperOnboarding.Api.Repositories;
 using DeveloperOnboarding.Api.Security;
 using DeveloperOnboarding.Shared;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace DeveloperOnboarding.Api.Services;
 
@@ -12,27 +13,31 @@ namespace DeveloperOnboarding.Api.Services;
 public class DeviceService
 {
     public static readonly TimeSpan PairingCodeLifetime = TimeSpan.FromMinutes(10);
+    private const string InvalidCode = "Pairing code is invalid or has expired. Generate a new code.";
 
     private readonly IRepository<PairingCode> _codes;
     private readonly IRepository<Device> _devices;
-    private readonly IRepository<Developer> _developers;
     private readonly IRepository<OnboardingTask> _tasks;
     private readonly CurrentUser _currentUser;
+    private readonly OnboardingPolicy _policy;
+    private readonly OnboardingProgressService _progress;
     private readonly ILogger<DeviceService> _logger;
 
     public DeviceService(
         IRepository<PairingCode> codes,
         IRepository<Device> devices,
-        IRepository<Developer> developers,
         IRepository<OnboardingTask> tasks,
         CurrentUser currentUser,
+        IOptions<OnboardingPolicy> policy,
+        OnboardingProgressService progress,
         ILogger<DeviceService> logger)
     {
         _codes = codes;
         _devices = devices;
-        _developers = developers;
         _tasks = tasks;
         _currentUser = currentUser;
+        _policy = policy.Value;
+        _progress = progress;
         _logger = logger;
     }
 
@@ -62,20 +67,43 @@ public class DeviceService
         if (code is null || !code.Developer.User.IsActive)
         {
             _logger.LogWarning("Device registration rejected: invalid or expired pairing code from {Machine}", request.MachineName);
-            throw AppException.BadRequest("Pairing code is invalid or has expired. Generate a new code.");
+            throw AppException.BadRequest(InvalidCode);
+        }
+
+        var machineName = request.MachineName.Trim();
+        var existing = await _devices.Query()
+            .Where(item => item.DeveloperId == code.DeveloperId && item.RevokedAt == null && item.MachineName == machineName)
+            .ToListAsync();
+        if (existing.Count > 0 && !request.ReplaceExisting)
+        {
+            // The code stays usable so the agent can ask and try again.
+            throw AppException.Conflict($"{machineName} is already paired with this account.");
+        }
+
+        // A single conditional update lets only one of several simultaneous requests use the code.
+        var consumed = await _codes.Query()
+            .Where(item => item.PairingCodeId == code.PairingCodeId && item.UsedAt == null && item.ExpiresAt > now)
+            .ExecuteUpdateAsync(update => update.SetProperty(item => item.UsedAt, now));
+        if (consumed != 1)
+        {
+            throw AppException.BadRequest(InvalidCode);
+        }
+
+        foreach (var old in existing)
+        {
+            await CloseAsync(old, "This computer was paired again.");
         }
 
         var deviceKey = SecretHasher.NewDeviceKey();
         var device = new Device
         {
             DeveloperId = code.DeveloperId,
-            MachineName = request.MachineName.Trim(),
+            MachineName = machineName,
             OperatingSystem = request.OperatingSystem.Trim(),
             SecretHash = SecretHasher.Hash(deviceKey),
             Connection = new AgentConnection { AgentVersion = request.AgentVersion ?? string.Empty }
         };
 
-        code.UsedAt = now;
         if (code.Developer.OnboardingStatus == Developer.Pending)
         {
             code.Developer.OnboardingStatus = Developer.InProgress;
@@ -101,9 +129,18 @@ public class DeviceService
 
         device.Connection.LastHeartbeat = now;
         device.Connection.AgentVersion = request.AgentVersion ?? device.Connection.AgentVersion;
+        // The agent scans after its current task, so a request waiting behind a long install does not expire.
+        if (IsScanPending(device.ScanRequestedAt, now)
+            && await _tasks.Query().AnyAsync(item => item.Plan.Scan.DeviceId == deviceId && item.Status == TaskStates.Running))
+        {
+            device.ScanRequestedAt = now;
+        }
         await _devices.SaveAsync();
-        return new HeartbeatResponse(device.ScanRequestedAt is not null);
+        return new HeartbeatResponse(IsScanPending(device.ScanRequestedAt, now));
     }
+
+    private bool IsScanPending(DateTime? requestedAt, DateTime now) =>
+        requestedAt is { } at && now - at < _policy.ScanRequestTimeout;
 
     public async Task<List<DeviceDto>> GetDevicesAsync()
     {
@@ -114,7 +151,8 @@ public class DeviceService
             query = query.Where(item => item.DeveloperId == developerId);
         }
 
-        var cutoff = DateTime.UtcNow - AgentConnection.HeartbeatTimeout;
+        var now = DateTime.UtcNow;
+        var cutoff = now - AgentConnection.HeartbeatTimeout;
         var rows = await query
             .OrderByDescending(item => item.RegisteredAt)
             .Select(item => new
@@ -127,31 +165,50 @@ public class DeviceService
             })
             .ToListAsync();
 
-        return rows.Select(row => new DeviceDto(
-            row.Device.DeviceId,
-            row.Device.DeveloperId,
-            row.Email,
-            row.Device.MachineName,
-            row.Device.OperatingSystem,
-            row.Device.RevokedAt is not null ? "Revoked" : row.Heartbeat >= cutoff ? "Connected" : "Disconnected",
-            row.Device.RegisteredAt,
-            row.Heartbeat,
-            row.Version,
-            row.Device.ScanRequestedAt is not null,
-            row.LastScan)).ToList();
+        return rows.Select(row =>
+        {
+            var active = row.Device.RevokedAt is null;
+            var pending = active && IsScanPending(row.Device.ScanRequestedAt, now);
+            return new DeviceDto(
+                row.Device.DeviceId,
+                row.Device.DeveloperId,
+                row.Email,
+                row.Device.MachineName,
+                row.Device.OperatingSystem,
+                !active ? "Revoked" : row.Heartbeat >= cutoff ? "Connected" : "Disconnected",
+                row.Device.RegisteredAt,
+                row.Heartbeat,
+                row.Version,
+                pending,
+                row.LastScan,
+                active && row.Device.ScanRequestedAt is not null && !pending,
+                row.LastScan is { } scanned && now - scanned > _policy.ScanMaxAge);
+        }).ToList();
     }
 
     /// <summary>Revokes the device key. The agent must be paired again to reconnect.</summary>
     public async Task RevokeAsync(int deviceId)
     {
         var device = await RequireAccessAsync(deviceId);
-        device.RevokedAt = DateTime.UtcNow;
-        var openTasks = await _tasks.Query()
-            .Where(item => item.Plan.Scan.DeviceId == deviceId && TaskStates.Open.Contains(item.Status))
-            .ToListAsync();
-        openTasks.ForEach(item => item.Status = TaskStates.Skipped);
+        if (device.RevokedAt is not null)
+        {
+            throw AppException.Conflict("This device is already disconnected.");
+        }
+
+        await CloseAsync(device, "The computer was disconnected.");
         await _devices.SaveAsync();
+        await _progress.RefreshAsync(device.DeveloperId);
         _logger.LogInformation("Device {DeviceId} revoked by user {UserId}", deviceId, _currentUser.UserId);
+    }
+
+    private async Task CloseAsync(Device device, string note)
+    {
+        device.RevokedAt = DateTime.UtcNow;
+        device.ScanRequestedAt = null;
+        var openTasks = await _tasks.Query()
+            .Where(item => item.Plan.Scan.DeviceId == device.DeviceId && TaskStates.Open.Contains(item.Status))
+            .ToListAsync();
+        openTasks.ForEach(item => item.Skip(note));
     }
 
     public async Task RequestScanAsync(int deviceId)
@@ -162,7 +219,14 @@ public class DeviceService
             throw AppException.Conflict("This device was disconnected. Pair it again before scanning.");
         }
 
-        device.ScanRequestedAt = DateTime.UtcNow;
+        var now = DateTime.UtcNow;
+        var cutoff = now - AgentConnection.HeartbeatTimeout;
+        if (!await _devices.Query().AnyAsync(item => item.DeviceId == deviceId && item.Connection != null && item.Connection.LastHeartbeat >= cutoff))
+        {
+            throw AppException.Conflict($"{device.MachineName} is offline. Start the Local Agent on it, then scan again.");
+        }
+
+        device.ScanRequestedAt = now;
         await _devices.SaveAsync();
     }
 

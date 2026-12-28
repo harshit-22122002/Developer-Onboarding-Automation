@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Navigate, useLocation } from 'react-router-dom'
-import { TOKEN_KEY, fetchCurrentUser, getSession, getToken, login as loginRequest, logout as logoutRequest, registerDeveloper } from './api'
+import { TOKEN_KEY, clearEndedSession, fetchCurrentUser, getSession, getToken, homePath, landingPath, login as loginRequest, logout as logoutRequest, registerDeveloper, saveSession } from './api'
 import type { RegisterPayload, Role, Session } from './types'
 
 interface AuthContextValue {
@@ -10,6 +10,8 @@ interface AuthContextValue {
   login: (email: string, password: string) => Promise<Session>
   register: (payload: RegisterPayload) => Promise<Session>
   logout: () => Promise<void>
+  replaceSession: (session: Session) => void
+  signedOut: boolean
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null)
@@ -17,6 +19,7 @@ const AuthContext = createContext<AuthContextValue | null>(null)
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(() => getSession())
   const [ready, setReady] = useState(false)
+  const [signedOut, setSignedOut] = useState(false)
 
   useEffect(() => {
     let cancelled = false
@@ -66,13 +69,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const value = useMemo<AuthContextValue>(() => ({
     session,
     ready,
+    signedOut,
     async login(email, password) {
       const nextSession = await loginRequest(email, password)
+      setSignedOut(false)
       setSession(nextSession)
       return nextSession
     },
     async register(payload) {
       const nextSession = await registerDeveloper(payload)
+      setSignedOut(false)
       setSession(nextSession)
       return nextSession
     },
@@ -80,10 +86,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       try {
         await logoutRequest()
       } finally {
+        setSignedOut(true)
         setSession(null)
       }
     },
-  }), [session, ready])
+    replaceSession(nextSession) {
+      saveSession(nextSession)
+      setSession(nextSession)
+    },
+  }), [session, ready, signedOut])
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }
@@ -105,19 +116,19 @@ export function useSession(): Session {
   return session
 }
 
-function homePath(role: Role): string {
-  return role === 'Admin' ? '/admin' : '/developer'
-}
-
 export function RequireAuth({ role, children }: { role?: Role; children: ReactNode }) {
-  const { session, ready } = useAuth()
+  const { session, ready, signedOut } = useAuth()
   const location = useLocation()
+
+  useEffect(() => {
+    if (session) clearEndedSession()
+  }, [session])
 
   if (!ready) {
     return <p className="status">Checking your session...</p>
   }
   if (!session) {
-    return <Navigate to="/" replace state={{ from: location.pathname }} />
+    return <Navigate to="/" replace state={signedOut ? undefined : { from: location.pathname + location.search }} />
   }
   if (role && session.role !== role) {
     return <Navigate to={homePath(session.role)} replace />
@@ -127,11 +138,12 @@ export function RequireAuth({ role, children }: { role?: Role; children: ReactNo
 
 export function RedirectIfAuthenticated({ children }: { children: ReactNode }) {
   const { session, ready } = useAuth()
+  const from = (useLocation().state as { from?: string } | null)?.from
   if (!ready) {
     return <p className="status">Checking your session...</p>
   }
   if (session) {
-    return <Navigate to={homePath(session.role)} replace />
+    return <Navigate to={landingPath(session, from)} replace />
   }
   return children
 }

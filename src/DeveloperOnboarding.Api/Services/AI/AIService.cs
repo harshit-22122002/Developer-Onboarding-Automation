@@ -20,6 +20,8 @@ public class AIService
         _client = client;
     }
 
+    public bool IsConfigured => _client.IsConfigured;
+
     private string GeminiSource => $"Gemini ({_client.Model})";
 
     public async Task<(string Summary, string Source)> SummarizeAnalysisAsync(IReadOnlyList<AnalysisItem> items, string osInfo)
@@ -107,7 +109,19 @@ public class AIService
         bool Has(params string[] words) => words.Any(word => log.Contains(word, StringComparison.OrdinalIgnoreCase));
 
         var (cause, step) =
-            Has("verification failed")
+            exitCode == EnvConflict.ExitCode
+                ? ("The .env file on this computer has values that differ from the project's.", "Keep your values by editing .env to match, or choose to overwrite them when retrying.")
+            : Has("tracked by git")
+                ? ("The repository already tracks its .env file in Git.", "Ask an administrator to remove .env from version control before storing secrets in it.")
+            : Has("restart windows", "reboot")
+                ? ("Windows needs a restart to finish the installation.", "Restart the computer, start the Local Agent and retry.")
+            : Has("permission prompt was declined", "cancelled by the user", "canceled by the user")
+                ? ("The Windows administrator prompt was declined.", "Retry and accept the prompt, or ask IT to install the tool.")
+            : Has("disk space", "not enough space", "no space left")
+                ? ("The computer does not have enough free disk space.", "Free up disk space, then retry.")
+            : Has("no package.json", "no .net project")
+                ? ("The dependency file is not in the configured folder.", "Ask an administrator to set the repository's working folder.")
+            : Has("verification failed")
                 ? ("The installed version still does not match the project requirement.", "Install the required version. If a newer version is already installed, uninstall it first, then scan again.")
             : Has("access is denied", "permission", "administrator", "elevat", "0x80070005")
                 ? ("The operation needed permissions that were not granted.", "Approve the Windows administrator prompt, or ask IT to install the tool.")

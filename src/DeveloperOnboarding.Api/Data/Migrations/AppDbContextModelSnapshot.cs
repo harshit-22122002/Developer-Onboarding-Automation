@@ -36,6 +36,10 @@ namespace DeveloperOnboarding.Api.Data.Migrations
                     b.Property<int>("DeveloperId")
                         .HasColumnType("int");
 
+                    b.Property<string>("OutdatedReason")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
                     b.Property<int>("ProjectId")
                         .HasColumnType("int");
 
@@ -119,6 +123,10 @@ namespace DeveloperOnboarding.Api.Data.Migrations
                         .IsRequired()
                         .HasMaxLength(30)
                         .HasColumnType("nvarchar(30)");
+
+                    b.Property<int>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("int");
 
                     b.Property<int>("UserId")
                         .HasColumnType("int");
@@ -245,6 +253,10 @@ namespace DeveloperOnboarding.Api.Data.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<int>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("int");
+
                     b.HasKey("EnvironmentVariableId");
 
                     b.HasIndex("ProjectId", "Name")
@@ -328,6 +340,12 @@ namespace DeveloperOnboarding.Api.Data.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("nvarchar(64)");
 
+                    b.Property<bool>("IsPrerequisite")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("OverwriteLocalValues")
+                        .HasColumnType("bit");
+
                     b.Property<string>("ParametersHash")
                         .IsRequired()
                         .HasMaxLength(64)
@@ -339,6 +357,13 @@ namespace DeveloperOnboarding.Api.Data.Migrations
                     b.Property<string>("Reason")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
+
+                    b.Property<bool>("RemoveManagedVariables")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("RepositoryFolder")
+                        .HasMaxLength(60)
+                        .HasColumnType("nvarchar(60)");
 
                     b.Property<int?>("RepositoryId")
                         .HasColumnType("int");
@@ -364,6 +389,10 @@ namespace DeveloperOnboarding.Api.Data.Migrations
                         .HasMaxLength(30)
                         .HasColumnType("nvarchar(30)");
 
+                    b.Property<string>("StatusNote")
+                        .HasMaxLength(400)
+                        .HasColumnType("nvarchar(400)");
+
                     b.Property<string>("TargetVersion")
                         .HasColumnType("nvarchar(max)");
 
@@ -374,6 +403,10 @@ namespace DeveloperOnboarding.Api.Data.Migrations
 
                     b.Property<string>("VersionRule")
                         .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("WorkingFolder")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
 
                     b.HasKey("TaskId");
 
@@ -434,6 +467,11 @@ namespace DeveloperOnboarding.Api.Data.Migrations
                         .HasMaxLength(1000)
                         .HasColumnType("nvarchar(1000)");
 
+                    b.Property<string>("FolderName")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("nvarchar(60)");
+
                     b.Property<string>("Instructions")
                         .IsRequired()
                         .HasMaxLength(4000)
@@ -446,6 +484,10 @@ namespace DeveloperOnboarding.Api.Data.Migrations
                         .IsRequired()
                         .HasMaxLength(150)
                         .HasColumnType("nvarchar(150)");
+
+                    b.Property<int>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("int");
 
                     b.HasKey("ProjectId");
 
@@ -478,10 +520,19 @@ namespace DeveloperOnboarding.Api.Data.Migrations
                     b.Property<int>("ProjectId")
                         .HasColumnType("int");
 
+                    b.Property<int>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("int");
+
                     b.Property<string>("Url")
                         .IsRequired()
                         .HasMaxLength(500)
                         .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("WorkingFolder")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
 
                     b.HasKey("RepositoryId");
 
@@ -536,6 +587,10 @@ namespace DeveloperOnboarding.Api.Data.Migrations
                         .IsRequired()
                         .HasMaxLength(30)
                         .HasColumnType("nvarchar(30)");
+
+                    b.Property<int>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("int");
 
                     b.Property<string>("SoftwareKey")
                         .IsRequired()
@@ -668,14 +723,23 @@ namespace DeveloperOnboarding.Api.Data.Migrations
                         .HasMaxLength(256)
                         .HasColumnType("nvarchar(256)");
 
+                    b.Property<int>("FailedLoginCount")
+                        .HasColumnType("int");
+
                     b.Property<bool>("IsActive")
                         .HasColumnType("bit");
+
+                    b.Property<DateTime?>("LockedUntil")
+                        .HasColumnType("datetime2");
 
                     b.Property<string>("PasswordHash")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
                     b.Property<int>("RoleId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("SessionVersion")
                         .HasColumnType("int");
 
                     b.HasKey("UserId");

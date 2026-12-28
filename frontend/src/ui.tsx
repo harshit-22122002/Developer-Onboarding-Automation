@@ -1,7 +1,8 @@
-import { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from 'react'
+import { Component, createContext, useCallback, useContext, useEffect, useId, useRef, useState } from 'react'
 import type { ReactNode, SubmitEvent } from 'react'
 import { Link } from 'react-router-dom'
-import { api, errorMessage } from './api'
+import { ApiError, api, errorMessage } from './api'
+import { PASSWORD_RULES } from './validation'
 import { useSession } from './auth'
 import { Icon } from './icons'
 import type { IconName } from './icons'
@@ -28,9 +29,12 @@ export function useApi<T>(path: string | null, intervalMs = 0) {
 
   useEffect(() => {
     reload()
-    if (!intervalMs) return undefined
-    const timer = setInterval(reload, intervalMs)
-    return () => clearInterval(timer)
+    window.addEventListener('online', reload)
+    const timer = intervalMs ? setInterval(reload, intervalMs) : undefined
+    return () => {
+      window.removeEventListener('online', reload)
+      clearInterval(timer)
+    }
   }, [reload, intervalMs])
 
   // Data belonging to a previously selected path is never shown.
@@ -43,6 +47,8 @@ export function useAction() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
+  const [fields, setFields] = useState<Record<string, string>>({})
+  const [status, setStatus] = useState(0)
   const running = useRef(false)
 
   /** Resolves to the work's result wrapped in an object, or null when it failed or another change is still running. */
@@ -52,6 +58,8 @@ export function useAction() {
     running.current = true
     setBusy(true)
     setError('')
+    setFields({})
+    setStatus(0)
     setMessage('')
     try {
       const value = await work()
@@ -59,6 +67,10 @@ export function useAction() {
       return { value }
     } catch (err) {
       setError(errorMessage(err))
+      if (err instanceof ApiError) {
+        setFields(err.fields)
+        setStatus(err.status)
+      }
       return null
     } finally {
       running.current = false
@@ -68,10 +80,12 @@ export function useAction() {
 
   const clear = useCallback(() => {
     setError('')
+    setFields({})
+    setStatus(0)
     setMessage('')
   }, [])
 
-  return { busy, error, message, run, clear }
+  return { busy, error, message, fields, status, run, clear }
 }
 
 export type Action = ReturnType<typeof useAction>
@@ -131,13 +145,74 @@ export function Panel({ title, subtitle, actions, flush, className = '', childre
   )
 }
 
-export function Messages({ error, message }: { error?: string; message?: string }) {
+export function Messages({ error, message, onRetry }: { error?: string; message?: string; onRetry?: () => void }) {
   return (
     <>
-      {error ? <p className="alert error" role="alert">{error}</p> : null}
+      {error ? (
+        <div className="alert error between" role="alert">
+          <span>{error}</span>
+          {onRetry ? <button type="button" className="sm" onClick={onRetry}>Try again</button> : null}
+        </div>
+      ) : null}
       {message ? <Toast key={message} text={message} /> : null}
     </>
   )
+}
+
+/** Explains why a computer cannot be scanned or why its last scan should not be used. */
+export function ScanNotice({ device }: { device: Device }) {
+  if (device.status === 'Revoked') return null
+  const text = device.status === 'Disconnected'
+    ? `${device.machineName} is offline. Start the Local Agent on it to scan again.`
+    : device.scanExpired
+      ? 'The last scan request timed out. Check that the Local Agent is running and try again.'
+      : device.scanIsStale && !device.scanRequested
+        ? 'The last scan is out of date. Scan again before creating a setup plan.'
+        : ''
+  return text ? <p className="alert warn" role="status">{text}</p> : null
+}
+
+export function Warnings({ items, title }: { items?: string[] | null; title?: string }) {
+  if (!items?.length) return null
+  return (
+    <div className="alert warn" role="status">
+      <Icon name="alert" small />
+      <div>
+        {title ? <b>{title}</b> : null}
+        {items.map((item) => <p key={item}>{item}</p>)}
+      </div>
+    </div>
+  )
+}
+
+/** Keeps one broken page from blanking the whole application. */
+export class ErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false }
+
+  static getDerivedStateFromError() {
+    return { failed: true }
+  }
+
+  componentDidCatch(error: unknown) {
+    console.error(error)
+  }
+
+  render() {
+    if (!this.state.failed) return this.props.children
+    return (
+      <div className="content">
+        <section className="panel crash" role="alert">
+          <Tile icon="alert" tone="bad" />
+          <h1>This page could not be shown</h1>
+          <p className="muted">Something unexpected happened. Try again or reload the application.</p>
+          <div className="row">
+            <button type="button" className="primary" onClick={() => this.setState({ failed: false })}>Try again</button>
+            <button type="button" onClick={() => window.location.reload()}>Reload</button>
+          </div>
+        </section>
+      </div>
+    )
+  }
 }
 
 function Toast({ text }: { text: string }) {
@@ -228,12 +303,12 @@ export function Stats({ items }: { items: [label: string, value: ReactNode, icon
 
 const TONES: Record<string, Tone> = {
   Completed: 'good', Installed: 'good', Connected: 'good', Active: 'good', Approved: 'info', Running: 'info', InProgress: 'info',
-  AwaitingApproval: 'warn', Pending: 'warn', Outdated: 'warn', Skipped: 'neutral', Disconnected: 'neutral', Inactive: 'neutral',
+  AwaitingApproval: 'warn', Pending: 'warn', Outdated: 'warn', Unknown: 'warn', Skipped: 'neutral', Disconnected: 'neutral', Inactive: 'neutral',
   Failed: 'bad', Rejected: 'bad', Missing: 'bad', Revoked: 'bad',
 }
 
 const LABELS: Record<string, string> = {
-  AwaitingApproval: 'Awaiting approval', InProgress: 'In progress', Connected: 'Online', Disconnected: 'Offline', Revoked: 'Disconnected',
+  AwaitingApproval: 'Awaiting approval', InProgress: 'In progress', Unknown: 'Could not check', Connected: 'Online', Disconnected: 'Offline', Revoked: 'Disconnected',
 }
 
 export function toneOf(value: string): Tone {
@@ -338,11 +413,14 @@ interface DrawerProps {
   action: Action
   onClose: () => void
   onSubmit: () => void
+  /** Hides the banner when the error is shown beside its field. */
+  hideError?: boolean
+  onReload?: () => void
   children: ReactNode
 }
 
 /** A side panel holding one form. */
-export function Drawer({ title, submitLabel, action, onClose, onSubmit, children }: DrawerProps) {
+export function Drawer({ title, submitLabel, action, onClose, onSubmit, hideError, onReload, children }: DrawerProps) {
   const titleId = useId()
   const form = useRef<HTMLFormElement>(null)
   const close = useRef(onClose)
@@ -353,6 +431,13 @@ export function Drawer({ title, submitLabel, action, onClose, onSubmit, children
     form.current?.querySelector<HTMLElement>('.drawer-body input:not(:disabled), .drawer-body select:not(:disabled), .drawer-body textarea')?.focus()
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') close.current()
+      if (event.key === 'Tab' && form.current) {
+        const focusable = [...form.current.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href]')]
+        const first = focusable[0]
+        const last = focusable[focusable.length - 1]
+        if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus() }
+        else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus() }
+      }
     }
     document.addEventListener('keydown', onKey)
     return () => {
@@ -363,18 +448,23 @@ export function Drawer({ title, submitLabel, action, onClose, onSubmit, children
 
   function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
-    onSubmit()
+    if (!action.busy) onSubmit()
   }
 
   return (
     <div className="overlay" onMouseDown={(event) => { if (event.target === event.currentTarget && !action.busy) onClose() }}>
-      <form ref={form} className="drawer" role="dialog" aria-modal="true" aria-labelledby={titleId} onSubmit={submit}>
+      <form ref={form} className="drawer" role="dialog" aria-modal="true" aria-labelledby={titleId} onSubmit={submit} noValidate>
         <header>
           <h2 id={titleId}>{title}</h2>
           <IconButton icon="close" label="Close" onClick={onClose} />
         </header>
         <div className="drawer-body">
-          {action.error ? <p className="alert error" role="alert">{action.error}</p> : null}
+          {action.error && !hideError ? (
+            <div className="alert error between" role="alert">
+              <span>{action.error}</span>
+              {onReload && action.status === 409 ? <button type="button" className="sm" onClick={onReload}>Reload</button> : null}
+            </div>
+          ) : null}
           {children}
         </div>
         <footer>
@@ -400,14 +490,6 @@ export function AiCard({ title, source, children }: { title: string; source?: st
     </section>
   )
 }
-
-const PASSWORD_RULES: [string, (value: string) => boolean][] = [
-  ['8+ characters', (value) => value.length >= 8],
-  ['Upper-case letter', (value) => /\p{Lu}/u.test(value)],
-  ['Lower-case letter', (value) => /\p{Ll}/u.test(value)],
-  ['Number', (value) => /\d/.test(value)],
-  ['Symbol', (value) => /[^\p{L}\p{N}]/u.test(value)],
-]
 
 export function PasswordRules({ password }: { password: string }) {
   return (
@@ -442,7 +524,7 @@ export function journeyStep(summary: DeveloperProgress): number {
   if (summary.assignedProjects === 0) return 0
   if (summary.onboardingStatus === 'Completed') return 4
   if (!summary.hasComputer) return 0
-  if (summary.totalTasks === 0) return 1
+  if (summary.totalTasks === 0 || summary.outdatedPlans > 0) return 1
   if (summary.awaitingApproval > 0) return 2
   return 3
 }

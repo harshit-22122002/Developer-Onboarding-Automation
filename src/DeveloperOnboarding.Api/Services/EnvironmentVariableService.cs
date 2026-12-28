@@ -15,27 +15,26 @@ public class EnvironmentVariableService
     private readonly IRepository<EnvironmentVariable> _variables;
     private readonly IRepository<Project> _projects;
     private readonly IRepository<OnboardingTask> _tasks;
+    private readonly ProjectChangeService _changes;
     private readonly IDataProtector _protector;
 
     public EnvironmentVariableService(
         IRepository<EnvironmentVariable> variables,
         IRepository<Project> projects,
         IRepository<OnboardingTask> tasks,
+        ProjectChangeService changes,
         IDataProtectionProvider protection)
     {
         _variables = variables;
         _projects = projects;
         _tasks = tasks;
+        _changes = changes;
         _protector = protection.CreateProtector("DeveloperOnboarding.EnvironmentVariables");
     }
 
     public async Task<EnvironmentVariableDto> AddAsync(int projectId, SaveEnvironmentVariableRequest request)
     {
-        if (!await _projects.Query().AnyAsync(item => item.ProjectId == projectId && !item.IsArchived))
-        {
-            throw AppException.NotFound("Project was not found.");
-        }
-
+        await EnsureProjectAsync(projectId);
         if (await _variables.Query().CountAsync(item => item.ProjectId == projectId) >= InputRules.MaxEnvironmentVariables)
         {
             throw AppException.BadRequest($"A project can have at most {InputRules.MaxEnvironmentVariables} environment variables.");
@@ -44,26 +43,89 @@ public class EnvironmentVariableService
         var variable = new EnvironmentVariable { ProjectId = projectId };
         await ApplyAsync(variable, request);
         _variables.Add(variable);
-        await SkipOpenTasksAsync(projectId);
-        await _variables.SaveAsync();
+        await SaveChangeAsync(projectId);
         return ToDto(variable, includeValue: true);
     }
 
     public async Task<EnvironmentVariableDto> UpdateAsync(int variableId, SaveEnvironmentVariableRequest request)
     {
         var variable = await FindAsync(variableId);
+        var revision = Revisions.Next(variable.Revision, request.Revision, "environment variable");
+        if (IsUnchanged(variable, request.Name.Trim(), request.Value))
+        {
+            return ToDto(variable, includeValue: true);
+        }
+
         await ApplyAsync(variable, request);
-        await SkipOpenTasksAsync(variable.ProjectId);
-        await _variables.SaveAsync();
+        variable.Revision = revision;
+        await SaveChangeAsync(variable.ProjectId);
         return ToDto(variable, includeValue: true);
+    }
+
+    /// <summary>Creates or updates every variable in one save, so a bad entry leaves nothing half imported.</summary>
+    public async Task<List<EnvironmentVariableDto>> ImportAsync(int projectId, ImportEnvironmentVariablesRequest request)
+    {
+        await EnsureProjectAsync(projectId);
+        var incoming = new Dictionary<string, (string Name, string Value)>(StringComparer.OrdinalIgnoreCase);
+        foreach (var entry in request.Variables)
+        {
+            if (entry is null)
+            {
+                throw AppException.Invalid("variables", "Each imported entry needs a name and a value.");
+            }
+
+            var name = entry.Name.Trim();
+            Validate(name, entry.Value, "variables");
+            if (!incoming.TryAdd(name, (name, entry.Value)))
+            {
+                throw AppException.Invalid("variables", $"{name} appears more than once.");
+            }
+        }
+
+        var existing = (await _variables.Query().Where(item => item.ProjectId == projectId).ToListAsync())
+            .ToDictionary(item => item.Name, StringComparer.OrdinalIgnoreCase);
+        if (existing.Count + incoming.Keys.Count(key => !existing.ContainsKey(key)) > InputRules.MaxEnvironmentVariables)
+        {
+            throw AppException.Invalid("variables", $"A project can have at most {InputRules.MaxEnvironmentVariables} environment variables.");
+        }
+
+        var changed = false;
+        var result = new List<EnvironmentVariable>();
+        foreach (var (name, value) in incoming.Values)
+        {
+            if (existing.TryGetValue(name, out var variable))
+            {
+                if (!IsUnchanged(variable, name, value))
+                {
+                    variable.Name = name;
+                    variable.ProtectedValue = _protector.Protect(value);
+                    variable.Revision++;
+                    changed = true;
+                }
+            }
+            else
+            {
+                variable = new EnvironmentVariable { ProjectId = projectId, Name = name, ProtectedValue = _protector.Protect(value) };
+                _variables.Add(variable);
+                changed = true;
+            }
+
+            result.Add(variable);
+        }
+
+        if (changed)
+        {
+            await SaveChangeAsync(projectId);
+        }
+
+        return result.Select(item => ToDto(item, includeValue: true)).ToList();
     }
 
     public async Task DeleteAsync(int variableId)
     {
         var variable = await FindAsync(variableId);
-        await SkipOpenTasksAsync(variable.ProjectId);
         _variables.Remove(variable);
-        await _variables.SaveAsync();
+        await SaveChangeAsync(variable.ProjectId);
     }
 
     public async Task RemoveAllAsync(int projectId) =>
@@ -84,7 +146,7 @@ public class EnvironmentVariableService
             }
         }
 
-        return new(variable.EnvironmentVariableId, variable.ProjectId, variable.Name, value);
+        return new(variable.EnvironmentVariableId, variable.ProjectId, variable.Name, value, variable.Revision);
     }
 
     /// <summary>Decrypted values for the Local Agent, or null when one of them cannot be read.</summary>
@@ -108,24 +170,40 @@ public class EnvironmentVariableService
             .OrderBy(item => item.Name, StringComparer.Ordinal)
             .Select(item => $"{item.Name}={item.ProtectedValue}")));
 
+    private bool IsUnchanged(EnvironmentVariable variable, string name, string value) =>
+        variable.Name == name && ToDto(variable, includeValue: true).Value == value;
+
+    private async Task EnsureProjectAsync(int projectId)
+    {
+        if (!await _projects.Query().AnyAsync(item => item.ProjectId == projectId && !item.IsArchived))
+        {
+            throw AppException.NotFound("Project was not found.");
+        }
+    }
+
+    private static void Validate(string name, string value, string? field = null)
+    {
+        if (!InputRules.IsValidEnvironmentName(name))
+        {
+            throw AppException.Invalid(field ?? "name", $"{name}: use letters, digits and underscores for the variable name, and do not start it with a digit.");
+        }
+
+        if (!InputRules.IsValidEnvironmentValue(value))
+        {
+            throw AppException.Invalid(field ?? "value", $"{name}: enter a value on a single line.");
+        }
+    }
+
     private async Task ApplyAsync(EnvironmentVariable variable, SaveEnvironmentVariableRequest request)
     {
         var name = request.Name.Trim();
-        if (!InputRules.IsValidEnvironmentName(name))
-        {
-            throw AppException.BadRequest("Use letters, digits and underscores for the variable name, and do not start it with a digit.");
-        }
-
-        if (!InputRules.IsValidEnvironmentValue(request.Value))
-        {
-            throw AppException.BadRequest("Enter a value on a single line.");
-        }
+        Validate(name, request.Value);
 
         var taken = await _variables.Query().AnyAsync(item =>
             item.ProjectId == variable.ProjectId && item.Name == name && item.EnvironmentVariableId != variable.EnvironmentVariableId);
         if (taken)
         {
-            throw AppException.Conflict($"{name} is already defined for this project.");
+            throw AppException.Taken("name", $"{name} is already defined for this project.");
         }
 
         variable.Name = name;
@@ -133,13 +211,16 @@ public class EnvironmentVariableService
     }
 
     /// <summary>Open .env tasks were built from the old values, so a new plan is required.</summary>
-    private async Task SkipOpenTasksAsync(int projectId)
+    private async Task SaveChangeAsync(int projectId)
     {
         var open = await _tasks.Query()
             .Where(item => item.Plan.ProjectId == projectId && item.ActionType == TaskActions.WriteEnvFile
                 && (item.Status == TaskStates.AwaitingApproval || item.Status == TaskStates.Approved))
             .ToListAsync();
-        open.ForEach(item => item.Status = TaskStates.Skipped);
+        open.ForEach(item => item.Skip("The project's environment variables changed."));
+        await _changes.MarkOutdatedAsync(projectId, "The project's environment variables changed.");
+        await _variables.SaveAsync();
+        await _changes.RefreshProgressAsync(projectId);
     }
 
     private async Task<EnvironmentVariable> FindAsync(int variableId) =>

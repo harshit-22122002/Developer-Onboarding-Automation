@@ -25,7 +25,13 @@ export default function TaskDetailPage() {
   const analysis = data?.logs[0]?.possibleCause ? data.logs[0] : undefined
 
   async function post(path: string, body: object | undefined, message: string) {
-    if (await action.run(() => send(path, 'POST', body), message)) detail.reload()
+    await action.run(() => send(path, 'POST', body), message)
+    detail.reload()
+  }
+
+  function overwrite() {
+    if (!window.confirm('Replace the values in your local .env file with the project’s values? You will still need to approve the task.')) return
+    post(`/api/tasks/${id}/retry`, { overwriteLocalValues: true }, 'Moved back to approval. Approving replaces your local values.')
   }
 
   return (
@@ -42,10 +48,19 @@ export default function TaskDetailPage() {
         </>
       ) : null}
     >
-      <Messages error={action.error || detail.error} message={action.message} />
+      <Messages error={action.error} message={action.message} />
+      <Messages error={detail.error} onRetry={detail.reload} />
       {data && task ? (
         <div className="grid split">
           <div className="stack">
+            {task.statusNote ? (
+              <div className="alert warn between" role="status">
+                <span>{task.statusNote}</span>
+                {isDeveloper && task.canOverwriteLocalValues ? (
+                  <button type="button" className="sm" onClick={overwrite} disabled={action.busy}>Use project values</button>
+                ) : null}
+              </div>
+            ) : null}
             {analysis ? (
               <AiCard title="Possible cause" source={analysis.analysisSource}>
                 <p>{analysis.possibleCause}</p>

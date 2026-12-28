@@ -22,10 +22,10 @@ public class EnvironmentScanner
         var results = new List<ScannedSoftware>();
         foreach (var definition in software)
         {
-            var versions = await _detector.DetectAsync(definition, cancellationToken);
+            var (versions, unknown) = await _detector.ProbeAsync(definition, cancellationToken);
             if (versions.Count == 0)
             {
-                results.Add(new ScannedSoftware(definition.Key, definition.Name, null));
+                results.Add(new ScannedSoftware(definition.Key, definition.Name, null, unknown));
                 continue;
             }
 

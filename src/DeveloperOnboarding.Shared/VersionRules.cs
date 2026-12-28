@@ -14,7 +14,8 @@ public static class VersionRules
 
     public static readonly string[] All = { Minimum, Exact, Latest };
 
-    private static readonly Regex RequiredPattern = new(@"^\d{1,4}(\.(\d{1,6}|x)){0,3}$", RegexOptions.Compiled);
+    // A wildcard may only end the version: "8.x" is valid and "8.x.2" is not.
+    private static readonly Regex RequiredPattern = new(@"^\d{1,4}(\.\d{1,6}){0,3}\z|^\d{1,4}(\.\d{1,6}){0,2}\.x\z", RegexOptions.Compiled);
     private static readonly Regex NumberPattern = new(@"\d+(\.\d+){0,3}", RegexOptions.Compiled);
 
     public static bool IsValidRequirement(string? version, string? rule)
@@ -95,6 +96,39 @@ public static class VersionRules
         }
 
         return false;
+    }
+
+    /// <summary>False when no single installed version can satisfy both requirements.</summary>
+    public static bool AreCompatible(string versionA, string ruleA, string versionB, string ruleB)
+    {
+        if (ruleA == Latest || ruleB == Latest)
+        {
+            return true;
+        }
+
+        if (ruleA == Minimum && ruleB == Minimum)
+        {
+            return true;
+        }
+
+        if (ruleA == Minimum)
+        {
+            (versionA, ruleA, versionB, ruleB) = (versionB, ruleB, versionA, ruleA);
+        }
+
+        // versionA is now an Exact requirement.
+        var exact = Parts(versionA);
+        var other = Parts(versionB);
+        var shared = Math.Min(exact.Count, other.Count);
+        for (var index = 0; index < shared; index++)
+        {
+            if (exact[index] != other[index])
+            {
+                return ruleB == Minimum && exact[index] > other[index];
+            }
+        }
+
+        return true;
     }
 
     private static List<int> Parts(string? version)

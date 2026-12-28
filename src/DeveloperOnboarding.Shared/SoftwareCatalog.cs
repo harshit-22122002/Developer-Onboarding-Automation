@@ -1,4 +1,4 @@
-namespace DeveloperOnboarding.Shared;
+﻿namespace DeveloperOnboarding.Shared;
 
 /// <param name="WingetId">Approved package identifier. "{major}" is replaced with the required major version.</param>
 /// <param name="VersionedWingetId">Used instead of WingetId when a version is required, if winget publishes one package per
@@ -13,7 +13,44 @@ public record SoftwareDefinition(
     string Command,
     string[] VersionArguments,
     string? VersionedWingetId = null,
-    bool SideBySide = false);
+    bool SideBySide = false,
+    VersionRange? Available = null);
+
+/// <summary>Versions the approved installer is known to provide. Update these as new releases appear.</summary>
+public record VersionRange(string Oldest, string Newest, int[]? Majors = null)
+{
+    public string Describe() => Majors is null
+        ? $"{Oldest} to {(Newest.Contains('.') ? Newest : $"{Newest}.x")}"
+        : $"major versions {string.Join(", ", Majors)}";
+
+    public bool Provides(string version, string rule)
+    {
+        var major = VersionRules.Major(version);
+        if (major is null)
+        {
+            return false;
+        }
+
+        if (Majors is not null)
+        {
+            // A minimum below the newest release can always be met by a newer package.
+            return rule == VersionRules.Minimum ? major <= Majors.Max() : Majors.Contains(major.Value);
+        }
+
+        // A major-only upper bound accepts every release of that major version.
+        var tooNew = Newest.Contains('.')
+            ? !VersionRules.IsSatisfied(Newest, version, VersionRules.Minimum)
+            : major > VersionRules.Major(Newest);
+        if (tooNew)
+        {
+            return false;
+        }
+
+        return rule == VersionRules.Minimum
+            || VersionRules.IsSatisfied(version, Oldest, VersionRules.Minimum)
+            || VersionRules.IsSatisfied(Oldest, version, VersionRules.Exact);
+    }
+}
 
 public record SettingDefinition(string Key, string Name, string Description);
 
@@ -33,13 +70,20 @@ public static class SoftwareCatalog
 
     public static readonly IReadOnlyList<SoftwareDefinition> Software = new[]
     {
-        new SoftwareDefinition(NodeJs, "Node.js", "OpenJS.NodeJS.LTS", "nodejs.org LTS (winget)", "node", new[] { "--version" }, VersionedWingetId: "OpenJS.NodeJS.{major}"),
-        new SoftwareDefinition(DotNetSdk, ".NET SDK", "Microsoft.DotNet.SDK.{major}", "Microsoft (winget)", "dotnet", new[] { "--list-sdks" }, SideBySide: true),
-        new SoftwareDefinition(Git, "Git", "Git.Git", "Git for Windows (winget)", "git", new[] { "--version" }),
-        new SoftwareDefinition(MySql, "MySQL", "Oracle.MySQL", "Oracle MySQL (winget)", "mysql", new[] { "--version" }, SideBySide: true),
-        new SoftwareDefinition(VsCode, "Visual Studio Code", "Microsoft.VisualStudioCode", "Microsoft (winget)", "code", new[] { "--version" }),
-        new SoftwareDefinition(Python, "Python", "Python.Python.3.13", "python.org (winget)", "python", new[] { "--version" }, VersionedWingetId: "Python.Python.{major}.{minor}", SideBySide: true),
-        new SoftwareDefinition(Docker, "Docker Desktop", "Docker.DockerDesktop", "Docker (winget)", "docker", new[] { "--version" })
+        new SoftwareDefinition(NodeJs, "Node.js", "OpenJS.NodeJS.LTS", "nodejs.org LTS (winget)", "node", new[] { "--version" }, VersionedWingetId: "OpenJS.NodeJS.{major}",
+            Available: new VersionRange("4", "26", new[] { 4, 6, 7, 8, 10, 12, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 26 })),
+        new SoftwareDefinition(DotNetSdk, ".NET SDK", "Microsoft.DotNet.SDK.{major}", "Microsoft (winget)", "dotnet", new[] { "--list-sdks" }, SideBySide: true,
+            Available: new VersionRange("5", "11", new[] { 5, 6, 7, 8, 9, 10, 11 })),
+        new SoftwareDefinition(Git, "Git", "Git.Git", "Git for Windows (winget)", "git", new[] { "--version" },
+            Available: new VersionRange("2.24", "2")),
+        new SoftwareDefinition(MySql, "MySQL", "Oracle.MySQL", "Oracle MySQL (winget)", "mysql", new[] { "--version" }, SideBySide: true,
+            Available: new VersionRange("8.0", "8.4")),
+        new SoftwareDefinition(VsCode, "Visual Studio Code", "Microsoft.VisualStudioCode", "Microsoft (winget)", "code", new[] { "--version" },
+            Available: new VersionRange("1.56", "1")),
+        new SoftwareDefinition(Python, "Python", "Python.Python.3.13", "python.org (winget)", "python", new[] { "--version" }, VersionedWingetId: "Python.Python.{major}.{minor}", SideBySide: true,
+            Available: new VersionRange("3.0", "3.15")),
+        new SoftwareDefinition(Docker, "Docker Desktop", "Docker.DockerDesktop", "Docker (winget)", "docker", new[] { "--version" },
+            Available: new VersionRange("2.3", "4"))
     };
 
     public static readonly IReadOnlyList<SettingDefinition> Settings = new[]

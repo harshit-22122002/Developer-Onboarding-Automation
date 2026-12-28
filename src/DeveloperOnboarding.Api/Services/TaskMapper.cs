@@ -23,7 +23,7 @@ public static class TaskMapper
             return null;
         }
 
-        var dependencies = task.DependsOn.Split(',').Select(int.Parse).ToHashSet();
+        var dependencies = task.Dependencies().ToHashSet();
 
         // Verification is read-only, so it still runs after a prerequisite was rejected or failed.
         var blocking = task.ActionType == TaskActions.VerifyEnvironment
@@ -44,12 +44,15 @@ public static class TaskMapper
             task.StartedAt, task.CompletedAt,
             plan.ProjectId, plan.Project.Name,
             plan.DeveloperId, plan.Developer.User.Email,
-            plan.Scan.DeviceId, plan.Scan.Device.MachineName);
+            plan.Scan.DeviceId, plan.Scan.Device.MachineName,
+            task.StatusNote,
+            task.ActionType == TaskActions.WriteEnvFile && task.Status == TaskStates.Failed && task.StatusNote == EnvConflict.Note);
 
     public static PlanDto ToDto(AIPlan plan) =>
         new(plan.PlanId, plan.ProjectId, plan.Project.Name, plan.DeveloperId, plan.Developer.User.Email,
             plan.Scan.DeviceId, plan.Scan.Device.MachineName, plan.Summary, plan.Source, plan.Status, plan.CreatedAt,
-            plan.Tasks.OrderBy(task => task.Sequence).Select(task => ToDto(task, plan)).ToList());
+            plan.Tasks.OrderBy(task => task.Sequence).Select(task => ToDto(task, plan)).ToList(),
+            plan.OutdatedReason);
 
     public static ExecutionLogDto ToDto(TaskExecutionLog log) =>
         new(log.LogId, log.TaskId, log.DeviceId, log.Result, log.Output, log.ErrorText, log.ExitCode,

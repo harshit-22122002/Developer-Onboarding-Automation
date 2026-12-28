@@ -12,11 +12,13 @@ export default function HistoryPage() {
 
   return (
     <Page title="History" subtitle="A timeline of approvals, scans and setup activity.">
-      <Messages error={history.error} />
+      <Messages error={history.error} onRetry={history.reload} />
       <Pills label="Filter activity" options={TYPES} value={type} onChange={setType} />
-      <Panel>
-        <Activity items={history.data?.filter((item) => !type || item.type === type)} showDeveloper={isAdmin} />
-      </Panel>
+      {history.error && !history.data ? null : (
+        <Panel>
+          <Activity items={history.data?.filter((item) => !type || item.type === type)} showDeveloper={isAdmin} />
+        </Panel>
+      )}
     </Page>
   )
 }

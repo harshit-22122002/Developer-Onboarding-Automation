@@ -20,10 +20,10 @@ public class AgentRegistrationService
 
     public static string OsDescription => $"{RuntimeInformation.OSDescription} ({RuntimeInformation.OSArchitecture})";
 
-    public async Task PairAsync(string pairingCode, CancellationToken cancellationToken)
+    public async Task PairAsync(string pairingCode, CancellationToken cancellationToken, bool replaceExisting = false)
     {
         var response = await _backend.RegisterAsync(
-            new RegisterDeviceRequest(pairingCode.Trim(), Environment.MachineName, OsDescription, AgentOptions.Version),
+            new RegisterDeviceRequest(pairingCode.Trim(), Environment.MachineName, OsDescription, AgentOptions.Version, replaceExisting),
             cancellationToken);
         _store.Save(new DeviceCredential(_options.ServerUrl, response.DeviceId, response.DeviceKey));
     }

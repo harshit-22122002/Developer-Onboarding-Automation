@@ -14,6 +14,7 @@ public interface IProcessRunner
 /// <summary>Starts a program with an argument list (no shell string is ever composed) and collects its output.</summary>
 public class ProcessRunner : IProcessRunner
 {
+    public const int TimedOut = -2;
     private const int MaxOutput = 15000;
     private static readonly TimeSpan OutputGrace = TimeSpan.FromSeconds(5);
 
@@ -34,7 +35,7 @@ public class ProcessRunner : IProcessRunner
         }
 
         // Software installed a moment ago is only visible through a freshly read PATH.
-        start.Environment["PATH"] = CommandLocator.SearchPath();
+        start.Environment["PATH"] = CommandLocator.SearchPathWithFallbacks();
         start.Environment["GIT_TERMINAL_PROMPT"] = "0";
 
         using var process = new Process { StartInfo = start };
@@ -60,9 +61,20 @@ public class ProcessRunner : IProcessRunner
         }
         catch (OperationCanceledException)
         {
-            process.Kill(entireProcessTree: true);
+            try
+            {
+                process.Kill(entireProcessTree: true);
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or Win32Exception or AggregateException)
+            {
+                // The process ended on its own, or part of it could not be stopped.
+            }
+
             cancellationToken.ThrowIfCancellationRequested();
-            return new ProcessResult(-1, string.Empty, $"Timed out after {timeout.TotalMinutes:0} minutes.");
+            await Task.WhenAny(reading, Task.Delay(OutputGrace, cancellationToken));
+            var errors = Tail(error);
+            var timedOut = $"Timed out after {timeout.TotalMinutes:0.#} minutes.";
+            return new ProcessResult(TimedOut, Tail(output), errors.Length == 0 ? timedOut : $"{timedOut}\n{errors}");
         }
 
         // A background process started by an installer can keep the pipes open long after the command has finished.

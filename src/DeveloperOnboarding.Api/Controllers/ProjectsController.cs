@@ -52,9 +52,9 @@ public class ProjectsController : ControllerBase
     [HttpPost("projects/{id:int}/developers/{developerId:int}")]
     public async Task<IActionResult> Assign(int id, int developerId)
     {
-        await _projects.AssignAsync(id, developerId);
+        var warnings = await _projects.AssignAsync(id, developerId);
         await _progress.RefreshAsync(developerId);
-        return Ok(new { message = "Developer assigned." });
+        return Ok(new { message = "Developer assigned.", warnings });
     }
 
     [Authorize(Roles = RoleNames.Admin)]
@@ -111,6 +111,11 @@ public class ProjectsController : ControllerBase
         Ok(await _environmentVariables.AddAsync(id, request));
 
     [Authorize(Roles = RoleNames.Admin)]
+    [HttpPost("projects/{id:int}/environment-variables/import")]
+    public async Task<ActionResult<List<EnvironmentVariableDto>>> ImportEnvironmentVariables(int id, ImportEnvironmentVariablesRequest request) =>
+        Ok(await _environmentVariables.ImportAsync(id, request));
+
+    [Authorize(Roles = RoleNames.Admin)]
     [HttpPut("environment-variables/{id:int}")]
     public async Task<ActionResult<EnvironmentVariableDto>> UpdateEnvironmentVariable(int id, SaveEnvironmentVariableRequest request) =>
         Ok(await _environmentVariables.UpdateAsync(id, request));
@@ -126,7 +131,14 @@ public class ProjectsController : ControllerBase
     [HttpGet("catalog")]
     public IActionResult Catalog() => Ok(new
     {
-        software = SoftwareCatalog.Software.Select(item => new { item.Key, item.Name, item.ApprovedSource }),
+        software = SoftwareCatalog.Software.Select(item => new
+        {
+            item.Key,
+            item.Name,
+            item.ApprovedSource,
+            item.SideBySide,
+            available = item.Available is null ? null : new { item.Available.Oldest, item.Available.Newest, item.Available.Majors, description = item.Available.Describe() }
+        }),
         settings = SoftwareCatalog.Settings,
         versionRules = VersionRules.All,
         dependencyTypes = DependencyTypes.All

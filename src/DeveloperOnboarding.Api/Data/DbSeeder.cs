@@ -48,6 +48,33 @@ public static class DbSeeder
         {
             await SeedDemoDataAsync(db, developerRole);
         }
+
+        await AssignMissingFoldersAsync(db);
+    }
+
+    /// <summary>Projects created before folder names were stored keep the folder they already used.</summary>
+    private static async Task AssignMissingFoldersAsync(AppDbContext db)
+    {
+        var projects = await db.Projects.OrderBy(item => item.ProjectId).ToListAsync();
+        var taken = projects.Where(item => item.FolderName.Length > 0).Select(item => item.FolderName)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var missing = projects.Where(item => item.FolderName.Length == 0).ToList();
+        foreach (var project in missing)
+        {
+            var folder = InputRules.ToFolderName(project.Name);
+            if (taken.Contains(folder))
+            {
+                folder = InputRules.WithFolderSuffix(folder, project.ProjectId.ToString());
+            }
+
+            project.FolderName = folder;
+            taken.Add(folder);
+        }
+
+        if (missing.Count > 0)
+        {
+            await db.SaveChangesAsync();
+        }
     }
 
     private static async Task<Role> EnsureRoleAsync(AppDbContext db, string name)

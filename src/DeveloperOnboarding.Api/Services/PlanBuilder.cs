@@ -25,9 +25,12 @@ public static class PlanBuilder
             var matching = installed.FirstOrDefault(version =>
                 VersionRules.IsSatisfied(version, requirement.RequiredVersion, requirement.VersionRule));
             var current = matching ?? installed.OrderByDescending(VersionRules.Major).FirstOrDefault();
+            var unknown = scan.InstalledSoftware.Any(item => item.SoftwareKey == requirement.SoftwareKey && item.Status == SoftwareStatuses.Unknown);
 
             var (status, recommendation) = matching is not null
                 ? (SoftwareStatuses.Installed, "No action required")
+                : unknown
+                    ? (SoftwareStatuses.Unknown, $"Could not check {requirement.SoftwareName}. Scan again")
                 : current is null
                     ? (SoftwareStatuses.Missing, $"Install {requirement.SoftwareName}")
                     : (SoftwareStatuses.Outdated, $"Update from {current} to {requirement.RequiredVersion}");
@@ -39,17 +42,52 @@ public static class PlanBuilder
         return items;
     }
 
-    public static List<OnboardingTask> BuildTasks(EnvironmentScan scan, Project project)
+    /// <summary>The project's requirements plus the tools its repositories and settings need.</summary>
+    public static List<SoftwareRequirement> EffectiveRequirements(Project project)
+    {
+        var requirements = project.SoftwareRequirements.ToList();
+        var needed = new List<string>();
+        if (project.Repositories.Count > 0 || requirements.Any(item => item.SoftwareKey.StartsWith("git.", StringComparison.Ordinal)))
+        {
+            needed.Add(SoftwareCatalog.Git);
+        }
+
+        needed.AddRange(project.Repositories.Where(item => item.DependencyType != DependencyTypes.None).Select(item => ToolFor(item.DependencyType)));
+        foreach (var key in needed.Distinct().Where(key => requirements.All(item => item.SoftwareKey != key)).ToList())
+        {
+            var software = SoftwareCatalog.FindSoftware(key)!;
+            requirements.Add(new SoftwareRequirement
+            {
+                ProjectId = project.ProjectId,
+                SoftwareKey = key,
+                SoftwareName = software.Name,
+                RequiredVersion = "Latest approved",
+                VersionRule = VersionRules.Latest,
+                ApprovedSource = software.ApprovedSource
+            });
+        }
+
+        return requirements;
+    }
+
+    private static string ToolFor(string dependencyType) =>
+        dependencyType == DependencyTypes.Npm ? SoftwareCatalog.NodeJs : SoftwareCatalog.DotNetSdk;
+
+    /// <param name="cleanUpEnvFile">True when this computer has an earlier .env file and every variable was since removed.</param>
+    public static List<OnboardingTask> BuildTasks(EnvironmentScan scan, Project project, bool cleanUpEnvFile = false)
     {
         var tasks = new List<OnboardingTask>();
-        var requirements = project.SoftwareRequirements.ToList();
+        var requirements = EffectiveRequirements(project);
+        var writesEnv = project.EnvironmentVariables.Count > 0 || cleanUpEnvFile;
 
-        foreach (var item in Analyze(scan, requirements).Where(item => item.Status != SoftwareStatuses.Installed))
+        foreach (var item in Analyze(scan, requirements).Where(item => item.Status is SoftwareStatuses.Missing or SoftwareStatuses.Outdated))
         {
             var requirement = requirements.First(candidate => candidate.SoftwareKey == item.SoftwareKey);
+            var prerequisite = !project.SoftwareRequirements.Contains(requirement);
             var action = item.Status == SoftwareStatuses.Missing ? TaskActions.InstallSoftware : TaskActions.UpdateSoftware;
             tasks.Add(new OnboardingTask
             {
+                IsPrerequisite = prerequisite,
                 ActionType = action,
                 SoftwareKey = item.SoftwareKey,
                 CurrentVersion = item.InstalledVersion,
@@ -59,7 +97,9 @@ public static class PlanBuilder
                 Description = NeedsUninstallFirst(item)
                     ? $"{SoftwareDescription(requirement)} Uninstall {requirement.SoftwareName} {item.InstalledVersion} first: its installer cannot go back to an older version."
                     : SoftwareDescription(requirement),
-                Reason = item.Status == SoftwareStatuses.Missing
+                Reason = prerequisite
+                    ? $"{requirement.SoftwareName} is needed to set up this project's repositories or settings."
+                    : item.Status == SoftwareStatuses.Missing
                     ? $"{requirement.SoftwareName} was not found on this computer."
                     : $"Installed version {item.InstalledVersion} does not satisfy {requirement.RequiredVersion} ({requirement.VersionRule})."
             });
@@ -88,6 +128,7 @@ public static class PlanBuilder
             {
                 ActionType = TaskActions.CloneRepository,
                 RepositoryId = repository.RepositoryId,
+                RepositoryFolder = InputRules.ToFolderName(repository.Name),
                 RepositoryUrl = repository.Url,
                 Branch = repository.Branch,
                 Title = $"Clone {repository.Name}",
@@ -97,10 +138,11 @@ public static class PlanBuilder
             });
 
             var cloneSequence = tasks.Count;
-            if (project.EnvironmentVariables.Count > 0)
+            if (writesEnv)
             {
                 var envTask = EnvFileTask(project, repository.Name);
                 envTask.RepositoryId = repository.RepositoryId;
+                envTask.RepositoryFolder = InputRules.ToFolderName(repository.Name);
                 envTask.RepositoryUrl = repository.Url;
                 envTask.Branch = repository.Branch;
                 envTask.DependsOn = cloneSequence.ToString();
@@ -112,11 +154,14 @@ public static class PlanBuilder
                 continue;
             }
 
-            var toolKey = repository.DependencyType == DependencyTypes.Npm ? SoftwareCatalog.NodeJs : SoftwareCatalog.DotNetSdk;
+            var toolKey = ToolFor(repository.DependencyType);
+            var where = repository.WorkingFolder.Length > 0 ? $"the {repository.WorkingFolder} folder of the cloned repository" : "the cloned repository";
             tasks.Add(new OnboardingTask
             {
                 ActionType = TaskActions.InstallDependencies,
                 RepositoryId = repository.RepositoryId,
+                RepositoryFolder = InputRules.ToFolderName(repository.Name),
+                WorkingFolder = repository.WorkingFolder.Length > 0 ? repository.WorkingFolder : null,
                 RepositoryUrl = repository.Url,
                 Branch = repository.Branch,
                 DependencyType = repository.DependencyType,
@@ -124,19 +169,19 @@ public static class PlanBuilder
                     ? $"Install npm dependencies for {repository.Name}"
                     : $"Restore .NET packages for {repository.Name}",
                 Description = repository.DependencyType == DependencyTypes.Npm
-                    ? "Runs npm install in the cloned repository, including its package install scripts."
-                    : "Runs dotnet restore in the cloned repository.",
+                    ? $"Runs npm install in {where}, including its package install scripts."
+                    : $"Runs dotnet restore in {where}.",
                 Reason = "Project dependencies are required before the application can build.",
                 DependsOn = string.Join(',', SequencesFor(tasks, toolKey).Append(cloneSequence))
             });
         }
 
-        if (project.Repositories.Count == 0 && project.EnvironmentVariables.Count > 0)
+        if (project.Repositories.Count == 0 && writesEnv)
         {
             tasks.Add(EnvFileTask(project, project.Name));
         }
 
-        if (tasks.Count > 0 && requirements.Any(item => item.Category == SoftwareRequirement.SoftwareCategory))
+        if (tasks.Count > 0 && project.SoftwareRequirements.Any(item => item.Category == SoftwareRequirement.SoftwareCategory))
         {
             tasks.Add(new OnboardingTask
             {
@@ -161,14 +206,18 @@ public static class PlanBuilder
     /// <summary>Only variable names appear in the task text; values go straight to the agent.</summary>
     private static OnboardingTask EnvFileTask(Project project, string folder)
     {
+        var cleanUp = project.EnvironmentVariables.Count == 0;
         var names = string.Join(", ", project.EnvironmentVariables.Select(item => item.Name).Order(StringComparer.Ordinal));
-        var title = $"Create .env file for {folder}";
+        var title = cleanUp ? $"Remove project variables from .env for {folder}" : $"Create .env file for {folder}";
         return new OnboardingTask
         {
             ActionType = TaskActions.WriteEnvFile,
             Title = title.Length > 200 ? title[..200] : title,
-            Description = $"Writes {names} to the .env file in the {folder} folder of the DevOnboarding workspace.",
-            Reason = "Required project environment variables.",
+            Description = cleanUp
+                ? $"Removes the variables this setup wrote to the .env file in the {folder} folder. Your own entries stay."
+                : $"Writes {names} to the .env file in the {folder} folder of the DevOnboarding workspace and removes variables the project no longer has.",
+            Reason = cleanUp ? "The project no longer has environment variables." : "Required project environment variables.",
+            RemoveManagedVariables = cleanUp,
             EnvironmentVariablesHash = EnvironmentVariableService.Fingerprint(project.EnvironmentVariables)
         };
     }
@@ -181,20 +230,34 @@ public static class PlanBuilder
     /// <summary>False when the requirement or repository a task was built from has since changed or been removed.</summary>
     public static bool StillMatches(OnboardingTask task, Project project) => task.ActionType switch
     {
-        TaskActions.InstallSoftware or TaskActions.UpdateSoftware => project.SoftwareRequirements.Any(item =>
-            item.SoftwareKey == task.SoftwareKey && item.RequiredVersion == task.TargetVersion && item.VersionRule == task.VersionRule),
-        TaskActions.WriteEnvFile => project.EnvironmentVariables.Count > 0
+        TaskActions.InstallSoftware or TaskActions.UpdateSoftware =>
+            (task.IsPrerequisite ? EffectiveRequirements(project) : project.SoftwareRequirements.ToList()).Any(item =>
+                item.SoftwareKey == task.SoftwareKey && item.RequiredVersion == task.TargetVersion && item.VersionRule == task.VersionRule),
+        TaskActions.WriteEnvFile => (task.RemoveManagedVariables ? project.EnvironmentVariables.Count == 0 : project.EnvironmentVariables.Count > 0)
             && task.EnvironmentVariablesHash == EnvironmentVariableService.Fingerprint(project.EnvironmentVariables)
             && (task.RepositoryId is null
                 ? project.Repositories.Count == 0
-                : project.Repositories.Any(item =>
-                    item.RepositoryId == task.RepositoryId && item.Url == task.RepositoryUrl && item.Branch == task.Branch)),
+                : project.Repositories.Any(item => SameRepository(task, item))),
         TaskActions.ConfigureSetting => project.SoftwareRequirements.Any(item => item.SoftwareKey == task.SettingKey),
-        TaskActions.CloneRepository or TaskActions.InstallDependencies => project.Repositories.Any(item =>
-            item.RepositoryId == task.RepositoryId && item.Url == task.RepositoryUrl && item.Branch == task.Branch
-            && (task.ActionType == TaskActions.CloneRepository || item.DependencyType == task.DependencyType)),
+        TaskActions.CloneRepository => project.Repositories.Any(item => SameRepository(task, item)),
+        TaskActions.InstallDependencies => project.Repositories.Any(item => SameRepository(task, item)
+            && item.DependencyType == task.DependencyType && item.WorkingFolder == (task.WorkingFolder ?? string.Empty)),
+        TaskActions.VerifyEnvironment => project.SoftwareRequirements.Any(item => item.Category == SoftwareRequirement.SoftwareCategory),
         _ => true
     };
+
+    private static bool SameRepository(OnboardingTask task, Entities.Repository repository) =>
+        repository.RepositoryId == task.RepositoryId && repository.Url == task.RepositoryUrl && repository.Branch == task.Branch
+        && (task.RepositoryFolder is null
+            || string.Equals(task.RepositoryFolder, InputRules.ToFolderName(repository.Name), StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Identifies everything in a project that a plan is built from.</summary>
+    public static string ProjectFingerprint(Project project) => SecretHasher.Hash(string.Join('\n',
+        project.SoftwareRequirements.OrderBy(item => item.SoftwareKey, StringComparer.Ordinal)
+            .Select(item => $"r|{item.Category}|{item.SoftwareKey}|{item.RequiredVersion}|{item.VersionRule}")
+            .Concat(project.Repositories.OrderBy(item => item.RepositoryId)
+                .Select(item => $"g|{item.RepositoryId}|{item.Name}|{item.Url}|{item.Branch}|{item.DependencyType}|{item.WorkingFolder}"))
+            .Append($"e|{EnvironmentVariableService.Fingerprint(project.EnvironmentVariables)}")));
 
     public static string SoftwareTitle(string action, SoftwareRequirement requirement)
     {
@@ -213,9 +276,16 @@ public static class PlanBuilder
             task.RepositoryUrl, task.Branch, task.DependencyType, task.SettingKey);
 
         // Appended only when present so approvals of existing tasks stay valid.
-        return SecretHasher.Hash(task.EnvironmentVariablesHash is null
-            ? parameters
-            : $"{parameters}|{task.RepositoryId}|{task.EnvironmentVariablesHash}");
+        if (task.EnvironmentVariablesHash is not null)
+        {
+            parameters = $"{parameters}|{task.RepositoryId}|{task.EnvironmentVariablesHash}";
+        }
+
+        if (task.RepositoryFolder is not null) parameters += $"|f:{task.RepositoryFolder}";
+        if (task.WorkingFolder is not null) parameters += $"|w:{task.WorkingFolder}";
+        if (task.OverwriteLocalValues) parameters += "|overwrite";
+        if (task.RemoveManagedVariables) parameters += "|cleanup";
+        return SecretHasher.Hash(parameters);
     }
 
     private static IEnumerable<int> SequencesFor(List<OnboardingTask> tasks, string softwareKey) =>

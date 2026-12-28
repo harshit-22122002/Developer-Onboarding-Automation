@@ -4,6 +4,7 @@ import { BrowserRouter } from 'react-router-dom'
 import { AuthProvider } from './auth'
 import './index.css'
 import App from './App'
+import { ErrorBoundary } from './ui'
 
 const root = document.getElementById('root')
 if (!root) {
@@ -14,7 +15,7 @@ createRoot(root).render(
   <StrictMode>
     <BrowserRouter>
       <AuthProvider>
-        <App />
+        <ErrorBoundary><App /></ErrorBoundary>
       </AuthProvider>
     </BrowserRouter>
   </StrictMode>,

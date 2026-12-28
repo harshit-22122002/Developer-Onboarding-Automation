@@ -37,7 +37,7 @@ public class OnboardingProgressService
         var projects = developer.DeveloperProjects.Where(item => !item.Project.IsArchived).Select(item => item.ProjectId).ToList();
 
         var completed = projects.Count > 0 && projects.All(projectId => plans.Any(plan =>
-            plan.ProjectId == projectId && plan.Tasks.All(task => task.Status == TaskStates.Completed)));
+            plan.ProjectId == projectId && plan.OutdatedReason == null && plan.Tasks.All(task => task.Status == TaskStates.Completed)));
 
         developer.OnboardingStatus = completed
             ? Developer.Completed

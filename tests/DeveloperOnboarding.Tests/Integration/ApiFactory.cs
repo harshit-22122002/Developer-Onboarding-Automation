@@ -34,6 +34,7 @@ public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("Seed:AdminPassword", Password);
         builder.UseSetting("Seed:DemoData", "false");
         builder.UseSetting("RateLimiting:CredentialPermitsPerMinute", "10000");
+        builder.UseSetting("RateLimiting:AnalysisPermitsPerMinute", "10000");
         builder.ConfigureTestServices(services => services.AddSingleton<IGenerativeClient>(Gemini));
     }
 
@@ -76,6 +77,17 @@ public class FakeGenerativeClient : IGenerativeClient
 
     public string? Response { get; set; }
 
-    public Task<string?> GenerateJsonAsync(string operation, string prompt, CancellationToken cancellationToken = default) =>
-        Task.FromResult(Response);
+    /// <summary>Runs once during the next call, to change data while a plan is being built.</summary>
+    public Func<Task>? During { get; set; }
+
+    public async Task<string?> GenerateJsonAsync(string operation, string prompt, CancellationToken cancellationToken = default)
+    {
+        if (During is { } during)
+        {
+            During = null;
+            await during();
+        }
+
+        return Response;
+    }
 }

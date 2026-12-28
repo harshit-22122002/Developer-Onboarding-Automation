@@ -1,14 +1,15 @@
 import { Link } from 'react-router-dom'
 import { Icon } from '../icons'
 import type { Project, ProjectDetail } from '../types'
-import { Empty, Messages, Page, Panel, Tile, useApi } from '../ui'
+import { Empty, Messages, Page, Panel, Tile, Warnings, useApi } from '../ui'
 
 export default function MyProjectsPage() {
   const projects = useApi<Project[]>('/api/projects')
 
   return (
     <Page title="My projects" subtitle="Projects your administrator has assigned to you.">
-      <Messages error={projects.error} />
+      <Messages error={projects.error} onRetry={projects.reload} />
+      {projects.data === null && !projects.error ? <p className="muted">Loading...</p> : null}
       {projects.data?.length === 0 ? <Panel><Empty icon="folder">No projects are assigned to this account yet.</Empty></Panel> : null}
       {projects.data?.map((project) => <ProjectCard key={project.projectId} id={project.projectId} />)}
     </Page>
@@ -16,8 +17,8 @@ export default function MyProjectsPage() {
 }
 
 function ProjectCard({ id }: { id: number }) {
-  const { data, error } = useApi<ProjectDetail>(`/api/projects/${id}`)
-  if (error) return <Messages error={error} />
+  const { data, error, reload } = useApi<ProjectDetail>(`/api/projects/${id}`)
+  if (error) return <Messages error={error} onRetry={reload} />
   if (!data) return <p className="muted">Loading...</p>
 
   return (
@@ -30,6 +31,7 @@ function ProjectCard({ id }: { id: number }) {
           </div>
           <Link className="button primary" to={`/developer/environment?project=${data.projectId}`}>Set up this project<Icon name="arrow" small /></Link>
         </div>
+        <Warnings items={data.warnings} />
         {data.instructions ? <p className="muted instructions">{data.instructions}</p> : null}
         <div className="grid three">
           <div className="stack tight">

@@ -12,6 +12,8 @@ public static class TaskStates
     public const string Failed = "Failed";
     public const string Skipped = "Skipped";
 
+    public static readonly string[] All = { Pending, AwaitingApproval, Approved, Rejected, Running, Completed, Failed, Skipped };
+
     /// <summary>States that still expect a decision or an execution.</summary>
     public static readonly string[] Open = { Pending, AwaitingApproval, Approved, Running };
 }
@@ -33,6 +35,13 @@ public static class TaskActions
     };
 }
 
+/// <summary>Reported when a .env file holds local values that differ from the project's.</summary>
+public static class EnvConflict
+{
+    public const int ExitCode = 4090;
+    public const string Note = "Local .env values differ from the project's values.";
+}
+
 public static class DependencyTypes
 {
     public const string None = "None";
@@ -47,4 +56,7 @@ public static class SoftwareStatuses
     public const string Installed = "Installed";
     public const string Outdated = "Outdated";
     public const string Missing = "Missing";
+
+    /// <summary>The version check failed, so it is not known whether the tool is installed.</summary>
+    public const string Unknown = "Unknown";
 }

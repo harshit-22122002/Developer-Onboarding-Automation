@@ -8,7 +8,13 @@ public interface IVersionDetector
 {
     /// <summary>All installed versions of a catalog entry; empty when it is not installed.</summary>
     Task<IReadOnlyList<string>> DetectAsync(SoftwareDefinition software, CancellationToken cancellationToken);
+
+    /// <summary>Like DetectAsync, and reports when a check failed so the tool is not mistaken for missing.</summary>
+    async Task<Detection> ProbeAsync(SoftwareDefinition software, CancellationToken cancellationToken) =>
+        new(await DetectAsync(software, cancellationToken), false);
 }
+
+public record Detection(IReadOnlyList<string> Versions, bool Unknown);
 
 public class VersionDetector : IVersionDetector
 {
@@ -20,8 +26,17 @@ public class VersionDetector : IVersionDetector
         _runner = runner;
     }
 
-    public async Task<IReadOnlyList<string>> DetectAsync(SoftwareDefinition software, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<string>> DetectAsync(SoftwareDefinition software, CancellationToken cancellationToken) =>
+        (await ProbeAsync(software, cancellationToken)).Versions;
+
+    public async Task<Detection> ProbeAsync(SoftwareDefinition software, CancellationToken cancellationToken)
     {
+        // The docker command reports the engine version, while the installer is versioned by Docker Desktop.
+        if (software.Key == SoftwareCatalog.Docker && InstalledApps.DockerDesktopVersion() is { } desktop)
+        {
+            return new Detection(new[] { desktop }, false);
+        }
+
         var paths = new List<string>();
         var onPath = CommandLocator.Find(software.Command);
         if (onPath is not null)
@@ -38,17 +53,33 @@ public class VersionDetector : IVersionDetector
             paths.AddRange(FindMySqlServers());
         }
 
+        if (paths.Count == 0)
+        {
+            paths.AddRange(InstalledApps.KnownExecutables(software.Key).Take(1));
+        }
+
         var versions = new List<string>();
+        var failed = false;
         foreach (var executable in paths.Distinct(StringComparer.OrdinalIgnoreCase))
         {
             var result = await _runner.RunAsync(executable, software.VersionArguments, Timeout, cancellationToken);
-            if (result.ExitCode == 0)
+            var parsed = result.ExitCode == 0 ? Parse(software, result.Output) : Array.Empty<string>();
+            versions.AddRange(parsed);
+            // The Windows Store alias for python fails when Python is not installed.
+            var storeAlias = executable.Contains(@"\Microsoft\WindowsApps\", StringComparison.OrdinalIgnoreCase);
+            if (parsed.Count == 0 && !storeAlias && (result.ExitCode != 0 || software.Key != SoftwareCatalog.DotNetSdk))
             {
-                versions.AddRange(Parse(software, result.Output));
+                failed = true;
             }
         }
 
-        return versions.Distinct().ToList();
+        if (versions.Count == 0)
+        {
+            versions.AddRange(InstalledApps.RegistryVersions(software.Key));
+        }
+
+        var found = versions.Distinct().ToList();
+        return new Detection(found, found.Count == 0 && failed);
     }
 
     /// <summary>Only one Python is on PATH; the "py" launcher knows about all of them.</summary>

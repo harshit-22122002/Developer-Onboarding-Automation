@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Icon } from '../icons'
 import type { Device, EnvironmentAnalysis, Project, Scan, ScanSummary } from '../types'
-import { AiCard, Badge, Empty, Journey, Messages, Page, Panel, Table, Tile, formatDate, labelOf, plural, send, toneOf, useAction, useApi } from '../ui'
+import { AiCard, Badge, Empty, Journey, Messages, Page, Panel, ScanNotice, Table, Tile, Warnings, formatDate, labelOf, plural, send, toneOf, useAction, useApi } from '../ui'
 
 export default function EnvironmentPage() {
   const navigate = useNavigate()
@@ -45,11 +45,14 @@ export default function EnvironmentPage() {
     if (await action.run(() => send(`/api/agent/devices/${device.deviceId}/scan-request`, 'POST'), 'Scan requested. Results appear within a minute.')) devices.reload()
   }
 
-  const ready = Boolean(projectId) && scanned
+  const ready = Boolean(projectId) && scanned && !device?.scanIsStale
+  const unknown = shown?.items.filter((item) => item.status === 'Unknown') ?? []
 
   return (
     <Page title="Check your environment" subtitle="See what is already installed and what your project still needs.">
-      <Messages error={action.error || devices.error || projects.error || scan.error || history.error} message={action.message} />
+      <Messages error={action.error} message={action.message} />
+      <Messages error={devices.error || projects.error || scan.error || history.error}
+        onRetry={() => { devices.reload(); projects.reload(); scan.reload(); history.reload() }} />
       <Journey current={1} />
       {devices.data && !device ? (
         <Panel>
@@ -74,13 +77,16 @@ export default function EnvironmentPage() {
                   {projects.data?.map((item) => <option key={item.projectId} value={item.projectId}>{item.name}</option>)}
                 </select>
               </label>
-              <button type="button" onClick={requestScan} disabled={action.busy || device.scanRequested}><Icon name="refresh" small />{device.scanRequested ? 'Scan pending...' : 'Rescan'}</button>
+              <button type="button" onClick={requestScan} disabled={action.busy || device.scanRequested || device.status !== 'Connected'}><Icon name="refresh" small />{device.scanRequested ? 'Scan pending...' : 'Rescan'}</button>
               <button type="button" onClick={analyze} disabled={action.busy || !ready}><Icon name="spark" small />{running === 'analyse' ? 'Analysing...' : 'Analyse'}</button>
             </div>
           </Panel>
+          <ScanNotice device={device} />
+          {projects.data?.length === 0 ? <p className="alert warn">No project is assigned to you yet. Ask your administrator to assign one.</p> : null}
           {shown ? (
             <>
-              <AiCard title={shown.actionsRequired ? `${plural(shown.actionsRequired, 'action')} needed for ${project?.name}` : `Your computer is ready for ${project?.name}`} source={shown.source}>
+              <Warnings items={shown.warnings} />
+              <AiCard title={unknown.length ? 'Some software could not be checked' : shown.actionsRequired ? `${plural(shown.actionsRequired, 'action')} needed for ${project?.name}` : `Your computer is ready for ${project?.name}`} source={shown.source}>
                 <p>{shown.summary}</p>
               </AiCard>
               {shown.items.length ? (
@@ -93,7 +99,7 @@ export default function EnvironmentPage() {
                       </div>
                       <h3>{item.software}</h3>
                       <div className="small">
-                        <div className="between"><span className="muted">Installed</span><span className="mono">{item.installedVersion || 'Not installed'}</span></div>
+                        <div className="between"><span className="muted">Installed</span><span className="mono">{item.status === 'Unknown' ? 'Unknown' : item.installedVersion || 'Not installed'}</span></div>
                         <div className="between"><span className="muted">Required</span><span className="mono">{item.versionRule === 'Latest' ? 'Latest' : `${item.requiredVersion} (${item.versionRule})`}</span></div>
                       </div>
                       <p className="muted small">{item.recommendation}</p>
@@ -107,9 +113,14 @@ export default function EnvironmentPage() {
             <div className="between">
               <div>
                 <h2>Ready to continue?</h2>
-                <p className="muted small">Generate a setup plan. You will review every task before anything runs.</p>
+                <p className="muted small">
+                  {!scanned ? 'Wait for the first scan before generating a setup plan.'
+                    : device.scanIsStale ? 'Scan the computer again before generating a setup plan.'
+                      : unknown.length ? `Scan again so ${unknown.map((item) => item.software).join(', ')} can be checked.`
+                        : 'Generate a setup plan. You will review every task before anything runs.'}
+                </p>
               </div>
-              <button type="button" className="primary" onClick={generatePlan} disabled={action.busy || !ready}>
+              <button type="button" className="primary" onClick={generatePlan} disabled={action.busy || !ready || unknown.length > 0}>
                 {running === 'plan' ? 'Generating plan...' : <>Generate setup plan<Icon name="arrow" small /></>}
               </button>
             </div>
@@ -125,7 +136,7 @@ export default function EnvironmentPage() {
               rows={!scanned ? [<tr key="none"><td colSpan={3} className="muted">Waiting for the first scan from the agent.</td></tr>] : scan.data?.software.map((item) => (
                 <tr key={`${item.key}-${item.version}`}>
                   <td><b>{item.name}</b></td>
-                  <td className="mono">{item.version || 'Not installed'}</td>
+                  <td className="mono">{item.status === 'Unknown' ? 'Unknown' : item.version || 'Not installed'}</td>
                   <td><Badge value={item.status} /></td>
                 </tr>
               )) ?? null}

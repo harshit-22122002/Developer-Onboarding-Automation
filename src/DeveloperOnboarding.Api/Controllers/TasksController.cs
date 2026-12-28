@@ -50,5 +50,7 @@ public class TasksController : ControllerBase
 
     [Authorize(Roles = RoleNames.Developer)]
     [HttpPost("tasks/{id:int}/retry")]
-    public async Task<ActionResult<TaskDto>> Retry(int id) => Ok(await _tasks.RetryAsync(id));
+    public async Task<ActionResult<TaskDto>> Retry(int id,
+        [FromBody(EmptyBodyBehavior = Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow)] RetryRequest? request = null) =>
+        Ok(await _tasks.RetryAsync(id, request?.OverwriteLocalValues ?? false));
 }

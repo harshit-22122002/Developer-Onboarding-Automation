@@ -46,15 +46,22 @@ public class EnvironmentService
             OsInfo = request.OsInfo
         };
 
+        var seen = new HashSet<(string, string)>();
         foreach (var item in request.Software.Where(item => item?.Key is not null && item.Name is not null))
         {
-            var version = VersionRules.ExtractVersion(item.Version);
+            var key = item.Key.ToLowerInvariant();
+            var version = item.Unknown ? null : VersionRules.ExtractVersion(item.Version);
+            if (!seen.Add((key, version ?? string.Empty)))
+            {
+                continue;
+            }
+
             scan.InstalledSoftware.Add(new InstalledSoftware
             {
-                SoftwareKey = item.Key.ToLowerInvariant(),
+                SoftwareKey = key,
                 Name = item.Name,
                 Version = version ?? string.Empty,
-                Status = version is null ? SoftwareStatuses.Missing : SoftwareStatuses.Installed
+                Status = item.Unknown ? SoftwareStatuses.Unknown : version is null ? SoftwareStatuses.Missing : SoftwareStatuses.Installed
             });
         }
 
@@ -111,7 +118,7 @@ public class EnvironmentService
                 continue;
             }
 
-            var installed = found.Where(item => item.Status != SoftwareStatuses.Missing).ToList();
+            var installed = found.Where(item => item.Version.Length > 0).ToList();
             var satisfied = installed.Any(item => VersionRules.IsSatisfied(item.Version, requirement.RequiredVersion, requirement.VersionRule));
             if (!satisfied)
             {

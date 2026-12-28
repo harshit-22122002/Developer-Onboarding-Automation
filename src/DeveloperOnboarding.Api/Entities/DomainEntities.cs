@@ -23,6 +23,11 @@ public class User
     public string Email { get; set; } = string.Empty;
     public string PasswordHash { get; set; } = string.Empty;
     public bool IsActive { get; set; } = true;
+
+    /// <summary>Raised when credentials change, which ends every session issued before.</summary>
+    public int SessionVersion { get; set; }
+    public int FailedLoginCount { get; set; }
+    public DateTime? LockedUntil { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public Role Role { get; set; } = null!;
     public Developer? Developer { get; set; }
@@ -39,6 +44,7 @@ public class Developer
     public string FullName { get; set; } = string.Empty;
     public string EmployeeCode { get; set; } = string.Empty;
     public string OnboardingStatus { get; set; } = Pending;
+    public int Revision { get; set; }
     public User User { get; set; } = null!;
     public ICollection<DeveloperProject> DeveloperProjects { get; set; } = new List<DeveloperProject>();
     public ICollection<Device> Devices { get; set; } = new List<Device>();
@@ -52,6 +58,12 @@ public class Project
     public string Description { get; set; } = string.Empty;
     public string Instructions { get; set; } = string.Empty;
     public bool IsArchived { get; set; }
+
+    /// <summary>Workspace folder assigned once, so renaming keeps it and an archived project's folder is never reused.</summary>
+    public string FolderName { get; set; } = string.Empty;
+
+    /// <summary>Raised on every edit so a stale form cannot overwrite someone else's change.</summary>
+    public int Revision { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public ICollection<DeveloperProject> DeveloperProjects { get; set; } = new List<DeveloperProject>();
     public ICollection<Repository> Repositories { get; set; } = new List<Repository>();
@@ -77,6 +89,10 @@ public class Repository
     public string Url { get; set; } = string.Empty;
     public string Branch { get; set; } = "main";
     public string DependencyType { get; set; } = DependencyTypes.None;
+
+    /// <summary>Folder inside the repository that holds package.json or the .NET project. Empty for the root.</summary>
+    public string WorkingFolder { get; set; } = string.Empty;
+    public int Revision { get; set; }
     public Project Project { get; set; } = null!;
 }
 
@@ -94,6 +110,7 @@ public class SoftwareRequirement
     public string RequiredVersion { get; set; } = string.Empty;
     public string VersionRule { get; set; } = VersionRules.Minimum;
     public string ApprovedSource { get; set; } = string.Empty;
+    public int Revision { get; set; }
     public Project Project { get; set; } = null!;
 }
 
@@ -106,6 +123,7 @@ public class EnvironmentVariable
 
     /// <summary>Encrypted with ASP.NET Core Data Protection.</summary>
     public string ProtectedValue { get; set; } = string.Empty;
+    public int Revision { get; set; }
     public Project Project { get; set; } = null!;
 }
 
@@ -182,6 +200,9 @@ public class AIPlan
     public string Summary { get; set; } = string.Empty;
     public string Source { get; set; } = string.Empty;
     public string Status { get; set; } = Active;
+
+    /// <summary>Why the plan no longer reflects its project. Null while it is current.</summary>
+    public string? OutdatedReason { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public Project Project { get; set; } = null!;
     public Developer Developer { get; set; } = null!;
@@ -210,7 +231,17 @@ public class OnboardingTask
 
     /// <summary>Fingerprint of the environment variables a WriteEnvFile task was built from.</summary>
     public string? EnvironmentVariablesHash { get; set; }
+    public string? WorkingFolder { get; set; }
+    public string? RepositoryFolder { get; set; }
+
+    /// <summary>A tool the plan added because a repository needs it, without a project requirement.</summary>
+    public bool IsPrerequisite { get; set; }
+    public bool OverwriteLocalValues { get; set; }
+    public bool RemoveManagedVariables { get; set; }
     public string Status { get; set; } = TaskStates.Pending;
+
+    /// <summary>Why the system skipped or reset this task.</summary>
+    public string? StatusNote { get; set; }
 
     /// <summary>Hash of the executable parameters. Approvals only count while it matches.</summary>
     public string ParametersHash { get; set; } = string.Empty;
@@ -223,6 +254,16 @@ public class OnboardingTask
     public AIPlan Plan { get; set; } = null!;
     public ICollection<TaskApproval> Approvals { get; set; } = new List<TaskApproval>();
     public ICollection<TaskExecutionLog> ExecutionLogs { get; set; } = new List<TaskExecutionLog>();
+
+    public void Skip(string note)
+    {
+        Status = TaskStates.Skipped;
+        StatusNote = note.Length > 400 ? note[..400] : note;
+    }
+
+    public IEnumerable<int> Dependencies() => string.IsNullOrEmpty(DependsOn)
+        ? Enumerable.Empty<int>()
+        : DependsOn.Split(',').Select(int.Parse);
 }
 
 public class TaskApproval

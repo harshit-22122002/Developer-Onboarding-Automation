@@ -1,56 +1,120 @@
+using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using DeveloperOnboarding.Shared;
 
 namespace DeveloperOnboarding.Agent.Execution;
 
+public class EnvConflictException : Exception
+{
+    public EnvConflictException(IEnumerable<string> names)
+        : base($"The local .env file has different values for {string.Join(", ", names)}. Update them yourself, or retry and choose to overwrite the local values.")
+    {
+    }
+}
+
+public record EnvFileResult(string Path, IReadOnlyList<string> Removed);
+
 /// <summary>Creates or updates the .env file of a workspace folder.</summary>
 public static class EnvFile
 {
     private const long MaxExistingBytes = 1024 * 1024;
-    private static readonly Regex Entry = new(@"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=", RegexOptions.Compiled);
+    private static readonly Regex Entry = new(@"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=(.*)$", RegexOptions.Compiled);
     private static readonly Regex PlainValue = new(@"^[A-Za-z0-9_./:@%+,=-]+\z", RegexOptions.Compiled);
     private static readonly Encoding Utf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
 
-    public static string Write(string directory, IReadOnlyList<EnvVariable> variables)
+    /// <param name="manifestPath">Remembers hashes of the values this agent wrote, so local edits and removals can be told apart.</param>
+    public static EnvFileResult Write(string directory, IReadOnlyList<EnvVariable> variables, string manifestPath, bool overwrite)
     {
         var path = Path.Combine(directory, ".env");
         EnsureRegularFile(path);
+        var managed = ReadManifest(manifestPath);
 
-        var pending = variables.ToDictionary(item => item.Name, item => item.Value, StringComparer.Ordinal);
-        var lines = new List<string>();
+        var existing = Array.Empty<string>();
         if (File.Exists(path))
         {
-            if (new FileInfo(path).Length > MaxExistingBytes)
+            var info = new FileInfo(path);
+            if (info.Length > MaxExistingBytes)
             {
                 throw new InvalidOperationException($"{path} is too large to update.");
             }
 
-            foreach (var line in File.ReadAllLines(path))
+            if (info.IsReadOnly)
             {
-                var match = Entry.Match(line);
-                var name = match.Success ? match.Groups[1].Value : null;
-                if (name is not null && variables.Any(item => item.Name == name))
-                {
-                    // Replace the first occurrence and drop later duplicates of the same variable.
-                    if (pending.Remove(name, out var value))
-                    {
-                        lines.Add(Format(name, value));
-                    }
-
-                    continue;
-                }
-
-                lines.Add(line);
+                throw new InvalidOperationException($"{path} is read-only. Clear the read-only attribute, then retry.");
             }
+
+            existing = File.ReadAllLines(path);
+        }
+        else if (variables.Count == 0)
+        {
+            WriteManifest(manifestPath, new Dictionary<string, string>());
+            return new EnvFileResult(path, Array.Empty<string>());
         }
 
-        lines.AddRange(variables.Where(item => pending.ContainsKey(item.Name)).Select(item => Format(item.Name, item.Value)));
+        var wanted = variables.ToDictionary(item => item.Name, item => item.Value, StringComparer.OrdinalIgnoreCase);
+        var conflicts = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+        var removed = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+        var written = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var lines = new List<string>();
+
+        foreach (var line in existing)
+        {
+            var match = Entry.Match(line);
+            if (!match.Success)
+            {
+                lines.Add(line);
+                continue;
+            }
+
+            var name = match.Groups[1].Value;
+            var local = ParseValue(match.Groups[2].Value);
+            var untouched = managed.TryGetValue(name, out var lastWritten) && lastWritten == Hash(local);
+
+            if (wanted.TryGetValue(name, out var value))
+            {
+                if (local != value && !untouched)
+                {
+                    conflicts.Add(name);
+                }
+
+                // Replace the first occurrence and drop later duplicates of the same variable.
+                if (written.Add(name))
+                {
+                    var canonical = variables.First(item => string.Equals(item.Name, name, StringComparison.OrdinalIgnoreCase)).Name;
+                    lines.Add(Format(canonical, value));
+                }
+
+                continue;
+            }
+
+            if (managed.ContainsKey(name))
+            {
+                if (!untouched)
+                {
+                    conflicts.Add(name);
+                }
+
+                removed.Add(name);
+                continue;
+            }
+
+            lines.Add(line);
+        }
+
+        if (conflicts.Count > 0 && !overwrite)
+        {
+            throw new EnvConflictException(conflicts);
+        }
+
+        lines.AddRange(variables.Where(item => !written.Contains(item.Name)).Select(item => Format(item.Name, item.Value)));
 
         var temporary = Path.Combine(directory, $".env.{Guid.NewGuid():N}.tmp");
         try
         {
-            File.WriteAllText(temporary, string.Join(Environment.NewLine, lines) + Environment.NewLine, Utf8);
+            var content = lines.Count == 0 ? string.Empty : string.Join(Environment.NewLine, lines) + Environment.NewLine;
+            File.WriteAllText(temporary, content, Utf8);
             File.Move(temporary, path, overwrite: true);
         }
         finally
@@ -58,8 +122,57 @@ public static class EnvFile
             File.Delete(temporary);
         }
 
+        WriteManifest(manifestPath, variables.ToDictionary(item => item.Name, item => Hash(item.Value)));
         ExcludeFromGit(directory);
-        return path;
+        return new EnvFileResult(path, removed.ToList());
+    }
+
+    private static string Hash(string value) => Convert.ToHexString(SHA256.HashData(Utf8.GetBytes(value)));
+
+    private static Dictionary<string, string> ReadManifest(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+            {
+                var bytes = ProtectedData.Unprotect(File.ReadAllBytes(path), null, DataProtectionScope.CurrentUser);
+                var stored = JsonSerializer.Deserialize<Dictionary<string, string>>(bytes);
+                if (stored is not null)
+                {
+                    return new Dictionary<string, string>(stored, StringComparer.OrdinalIgnoreCase);
+                }
+            }
+        }
+        catch (Exception ex) when (ex is JsonException or CryptographicException)
+        {
+            // Without a readable record every differing value is treated as a local edit.
+        }
+
+        return new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+    }
+
+    private static void WriteManifest(string path, Dictionary<string, string> hashes)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllBytes(path + ".tmp", ProtectedData.Protect(JsonSerializer.SerializeToUtf8Bytes(hashes), null, DataProtectionScope.CurrentUser));
+        File.Move(path + ".tmp", path, overwrite: true);
+    }
+
+    public static string ParseValue(string raw)
+    {
+        var value = raw.Trim();
+        if (value.Length >= 2 && value[0] == '\'' && value[^1] == '\'')
+        {
+            return value[1..^1];
+        }
+
+        if (value.Length >= 2 && value[0] == '"' && value[^1] == '"')
+        {
+            return Regex.Replace(value[1..^1], @"\\([\\""])", "$1");
+        }
+
+        var comment = Regex.Match(value, @"\s+#");
+        return comment.Success ? value[..comment.Index] : value;
     }
 
     private static string Format(string name, string value)

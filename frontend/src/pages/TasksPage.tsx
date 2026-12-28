@@ -37,7 +37,7 @@ export default function TasksPage() {
       title={isAdmin ? 'Tasks' : 'Setup progress'}
       subtitle={isAdmin ? 'Every setup task across developers and computers.' : 'Follow each installation as it runs on your computer.'}
     >
-      <Messages error={tasks.error} />
+      <Messages error={tasks.error} onRetry={tasks.reload} />
       {isAdmin ? null : <Journey current={3} />}
       {all?.length ? (
         <Panel>
@@ -57,7 +57,7 @@ export default function TasksPage() {
         })]}
       />
       <Panel flush title="Tasks" actions={<span className="muted small row"><Icon name="refresh" small />Updates automatically</span>}>
-        {!shown ? <p className="status">Loading...</p> : shown.length === 0 ? <Empty icon="list">No tasks found.</Empty> : (
+        {!shown ? (tasks.error ? null : <p className="status">Loading...</p>) : shown.length === 0 ? <Empty icon="list">No tasks found.</Empty> : (
           <ul className="list">
             {shown.map((task) => (
               <li key={task.taskId} className="link-row">
@@ -66,6 +66,7 @@ export default function TasksPage() {
                   <div className="grow">
                     <b>{task.title}</b>
                     <div className="muted small break">{[task.projectName, task.machineName, isAdmin ? task.developerEmail : ''].filter(Boolean).join(' · ')}</div>
+                    {task.statusNote ? <div className="note small">{task.statusNote}</div> : null}
                     {task.blockedReason ? <div className="muted small">{task.blockedReason}</div> : null}
                   </div>
                   <span className="muted small nowrap" title={task.startedAt ? `Started ${formatDate(task.startedAt)}` : undefined}>{timing(task)}</span>

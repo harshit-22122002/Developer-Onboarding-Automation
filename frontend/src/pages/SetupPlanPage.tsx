@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Icon } from '../icons'
 import type { BulkDecisionResult, Plan, Task } from '../types'
-import { AiCard, Badge, Empty, Journey, Messages, Page, Panel, plural, send, timeAgo, useAction, useApi } from '../ui'
+import { AiCard, Badge, Empty, Journey, Messages, Page, Panel, Warnings, plural, send, timeAgo, useAction, useApi } from '../ui'
 
 const canApprove = (task: Task) => task.status === 'AwaitingApproval' || task.status === 'Rejected'
 const canReject = (task: Task) => task.status === 'AwaitingApproval' || task.status === 'Approved'
@@ -12,7 +12,7 @@ export default function SetupPlanPage() {
 
   return (
     <Page title="Your setup plan" subtitle="Nothing runs on your computer until you approve it.">
-      <Messages error={plans.error} />
+      <Messages error={plans.error} onRetry={plans.reload} />
       <Journey current={2} />
       {plans.data === null && !plans.error ? <p className="muted">Loading...</p> : null}
       {plans.data?.length === 0 ? (
@@ -31,14 +31,18 @@ export default function SetupPlanPage() {
 function PlanPanel({ plan, reload }: { plan: Plan; reload: () => void }) {
   const action = useAction()
   const [selected, setSelected] = useState<number[]>([])
+  const [skipped, setSkipped] = useState<string[]>([])
   const eligible = plan.tasks.filter((task) => canApprove(task) || canReject(task)).map((task) => task.taskId)
   const chosen = selected.filter((id) => eligible.includes(id))
 
   async function decide(task: Task, decision: 'approve' | 'reject') {
-    if (await action.run(() => send(`/api/tasks/${task.taskId}/${decision}`, 'POST', {}), decision === 'approve' ? 'Task approved.' : 'Task rejected.')) reload()
+    setSkipped([])
+    await action.run(() => send(`/api/tasks/${task.taskId}/${decision}`, 'POST', {}), decision === 'approve' ? 'Task approved.' : 'Task rejected.')
+    reload()
   }
 
   async function bulk(decision: 'Approved' | 'Rejected') {
+    setSkipped([])
     const result = await action.run(
       () => send<BulkDecisionResult>('/api/tasks/bulk', 'POST', { taskIds: chosen, decision }),
       (value) => `${plural(value.updated, 'task')} ${decision.toLowerCase()}.`,
@@ -46,8 +50,7 @@ function PlanPanel({ plan, reload }: { plan: Plan; reload: () => void }) {
     if (!result) return
     setSelected([])
     reload()
-    const { skipped } = result.value
-    if (skipped.length) window.alert(`Not changed:\n${skipped.join('\n')}`)
+    setSkipped(result.value.skipped)
   }
 
   const toggle = (id: number) => setSelected(selected.includes(id) ? selected.filter((item) => item !== id) : [...selected, id])
@@ -56,6 +59,14 @@ function PlanPanel({ plan, reload }: { plan: Plan; reload: () => void }) {
   return (
     <div className="stack">
       <Messages error={action.error} message={action.message} />
+      <Warnings title="Some tasks were not changed" items={skipped} />
+      {plan.outdatedReason ? (
+        <div className="alert warn between" role="status">
+          <span><b>This plan is out of date.</b> {plan.outdatedReason}</span>
+          <Link className="button sm" to={`/developer/environment?project=${plan.projectId}`}>Generate a new plan</Link>
+        </div>
+      ) : null}
+      <Warnings items={plan.warnings} />
       <AiCard title={`${plan.projectName} on ${plan.machineName}`} source={plan.source}>
         <p>{plan.summary}</p>
         <p className="muted small">Generated {timeAgo(plan.createdAt).toLowerCase()}</p>
@@ -85,11 +96,13 @@ function PlanPanel({ plan, reload }: { plan: Plan; reload: () => void }) {
                 {task.targetVersion || task.currentVersion ? <span className="chip mono">{task.currentVersion || 'Not installed'} → {task.targetVersion || 'Latest'}</span> : null}
                 <span className="muted small">{task.reason}</span>
               </div>
+              {task.statusNote ? <div className="note small">{task.statusNote}</div> : null}
               {task.blockedReason ? <div className="muted small" style={{ marginTop: 6 }}>{task.blockedReason}</div> : null}
             </div>
             <div className="row">
               {canReject(task) ? <button type="button" className="sm danger" onClick={() => decide(task, 'reject')} disabled={action.busy}>Reject</button> : null}
               {canApprove(task) ? <button type="button" className="sm" onClick={() => decide(task, 'approve')} disabled={action.busy}>Approve</button> : null}
+              {task.status === 'Failed' ? <Link className="button sm" to={`/developer/tasks/${task.taskId}`}>Review failure</Link> : null}
             </div>
           </div>
         ))}

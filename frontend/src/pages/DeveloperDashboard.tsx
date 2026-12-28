@@ -15,6 +15,7 @@ function nextStep(summary: DeveloperProgress): NextStep {
   if (summary.onboardingStatus === 'Completed') return { title: 'Your onboarding is complete', detail: 'Your computer has everything your projects need.', link: ['/developer/projects', 'View my projects'] }
   if (!summary.hasComputer) return { title: 'Connect your computer', detail: 'Pair the Local Agent so we can check what is installed.', link: ['/developer/agent', 'Connect computer'] }
   if (summary.connectedDevices === 0 && summary.totalTasks === 0) return { title: 'Start the Local Agent', detail: 'Your computer is paired but offline. Start the Local Agent on it to continue.', link: ['/developer/agent', 'View computer'] }
+  if (summary.outdatedPlans > 0) return { title: 'Your setup plan is out of date', detail: 'Your administrator changed the project. Generate a new setup plan to continue.', link: ['/developer/plan', 'Review setup plan'] }
   if (summary.totalTasks === 0) return { title: 'Check your environment', detail: 'See what your project needs and generate a setup plan.', link: ['/developer/environment', 'Check environment'] }
   if (summary.awaitingApproval > 0) return { title: `Review ${plural(summary.awaitingApproval, 'task')} waiting for your approval`, detail: 'Your setup plan is ready. Nothing is installed on your computer until you approve it.', link: ['/developer/plan', 'Review setup plan'] }
   if (summary.failedTasks > 0) return { title: `${plural(summary.failedTasks, 'task')} failed`, detail: 'Open the failed tasks to see what went wrong and retry them.', link: ['/developer/progress', 'Check failed tasks'] }
@@ -36,7 +37,7 @@ export default function DeveloperDashboard() {
       subtitle={data ? `Employee code ${data.employeeCode} · Let’s get your computer ready.` : ''}
       actions={data ? <Badge value={data.onboardingStatus} /> : null}
     >
-      <Messages error={error || projects.error} />
+      <Messages error={error || projects.error} onRetry={() => { summary.reload(); devices.reload(); projects.reload() }} />
       {data && next ? (
         <>
           <section className="hero">

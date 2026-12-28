@@ -13,7 +13,8 @@ public record RegisterDeviceRequest(
     [Required, StringLength(20)] string PairingCode,
     [Required, StringLength(100)] string MachineName,
     [Required, StringLength(200)] string OperatingSystem,
-    [StringLength(30)] string? AgentVersion);
+    [StringLength(30)] string? AgentVersion,
+    bool ReplaceExisting = false);
 
 public record RegisterDeviceResponse(int DeviceId, string DeviceKey);
 
@@ -24,7 +25,8 @@ public record HeartbeatResponse(bool ScanRequested);
 public record ScannedSoftware(
     [Required, StringLength(50)] string Key,
     [Required, StringLength(100)] string Name,
-    [StringLength(50)] string? Version);
+    [StringLength(50)] string? Version,
+    bool Unknown = false);
 
 public record ScanUploadRequest(
     [Required, StringLength(100)] string MachineName,
@@ -56,10 +58,13 @@ public record AgentTask(
     string? DependencyType,
     string? SettingKey,
     List<RequiredSoftware>? Verify,
-    List<EnvVariable>? EnvironmentVariables = null);
+    List<EnvVariable>? EnvironmentVariables = null,
+    string? WorkingFolder = null,
+    bool OverwriteLocalValues = false,
+    bool RemoveManagedVariables = false);
 
 public record TaskResultRequest(
-    [Required, RegularExpression("Completed|Failed|Skipped")] string Status,
+    [Required, RegularExpression("^(Completed|Failed|Skipped)$")] string Status,
     string? Output,
     string? Error,
     int? ExitCode,

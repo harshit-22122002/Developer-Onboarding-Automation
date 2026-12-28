@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { useSession } from '../auth'
 import { Icon } from '../icons'
 import type { Device, PairingCode } from '../types'
-import { Badge, Empty, Journey, Messages, Page, Panel, Stats, Table, Tile, When, send, useAction, useApi } from '../ui'
+import { Badge, Empty, Journey, Messages, Page, Panel, ScanNotice, Stats, Table, Tile, When, send, useAction, useApi } from '../ui'
 
 export default function DevicesPage() {
   const session = useSession()
@@ -26,12 +26,13 @@ export default function DevicesPage() {
   if (isDeveloper) {
     return (
       <Page title="Connect your computer" subtitle="The Local Agent runs on your Windows computer and carries out the tasks you approve.">
-        <Messages error={action.error || devices.error} message={action.message} />
+        <Messages error={action.error} message={action.message} />
+        <Messages error={devices.error} onRetry={devices.reload} />
         <Journey current={0} />
         <div className="grid split">
-          <Pairing />
+          <Pairing paired={count('Connected') + count('Disconnected') > 0} />
           <div className="stack">
-            {list === null ? <Panel><p className="muted">Loading...</p></Panel> : null}
+            {list === null && !devices.error ? <Panel><p className="muted">Loading...</p></Panel> : null}
             {list?.length === 0 ? <Panel title="Your computer"><Empty icon="computer">No computer connected yet.</Empty></Panel> : null}
             {list?.map((device) => (
               <Panel key={device.deviceId} title="Your computer" actions={<Badge value={device.status} />}>
@@ -44,9 +45,10 @@ export default function DevicesPage() {
                     <dt>Last seen</dt><dd><When value={device.lastHeartbeat} /></dd>
                     <dt>Last scan</dt><dd>{device.scanRequested ? 'Scan pending...' : <When value={device.lastScanAt} />}</dd>
                   </dl>
+                  <ScanNotice device={device} />
                   {device.status === 'Revoked' ? null : (
                     <div className="row">
-                      <button type="button" onClick={() => requestScan(device)} disabled={action.busy || device.scanRequested}><Icon name="scan" small />Scan now</button>
+                      <button type="button" onClick={() => requestScan(device)} disabled={action.busy || device.scanRequested || device.status !== 'Connected'}><Icon name="scan" small />Scan now</button>
                       <button type="button" className="danger" onClick={() => disconnect(device)} disabled={action.busy}>Disconnect</button>
                     </div>
                   )}
@@ -62,7 +64,8 @@ export default function DevicesPage() {
 
   return (
     <Page title="Devices" subtitle="Computers that developers have connected with the Local Agent.">
-      <Messages error={action.error || devices.error} message={action.message} />
+      <Messages error={action.error} message={action.message} />
+      <Messages error={devices.error} onRetry={devices.reload} />
       {list ? (
         <Stats items={[
           ['Online', count('Connected'), 'computer', 'good'],
@@ -80,20 +83,23 @@ export default function DevicesPage() {
               <td>{device.developerEmail}</td>
               <td><Badge value={device.status} /></td>
               <td><When value={device.lastHeartbeat} /></td>
-              <td>{device.scanRequested ? <span className="muted small">Scan pending...</span> : <When value={device.lastScanAt} />}</td>
+              <td>
+                {device.scanRequested ? <span className="muted small">Scan pending...</span> : <When value={device.lastScanAt} />}
+                {device.status !== 'Revoked' && (device.scanExpired || device.scanIsStale) ? <div><span className="badge warn">{device.scanExpired ? 'Scan timed out' : 'Out of date'}</span></div> : null}
+              </td>
               <td className="mono">{device.agentVersion || '—'}</td>
               <td className="actions">
                 {device.status === 'Revoked' ? null : <button type="button" className="sm danger" onClick={() => disconnect(device)} disabled={action.busy}>Disconnect</button>}
               </td>
             </tr>
-          )) ?? null}
+          )) ?? (devices.error ? [] : null)}
         />
       </Panel>
     </Page>
   )
 }
 
-function Pairing() {
+function Pairing({ paired }: { paired: boolean }) {
   const action = useAction()
   const [pairing, setPairing] = useState<PairingCode | null>(null)
   const [now, setNow] = useState(() => Date.now())
@@ -146,8 +152,11 @@ function Pairing() {
             <div><h3>Start the Local Agent</h3><p className="muted small">Run this command on the computer you want to set up.</p></div>
             <div className="command">
               <pre>{command}</pre>
-              <button type="button" className="sm" onClick={() => action.run(() => navigator.clipboard.writeText(command), 'Command copied.')}><Icon name="copy" small />Copy</button>
+              <button type="button" className="sm" disabled={!code} onClick={() => action.run(async () => {
+                try { await navigator.clipboard.writeText(command) } catch { throw new Error('Copying is blocked in this browser. Select the command and copy it manually.') }
+              }, 'Command copied.')}><Icon name="copy" small />Copy</button>
             </div>
+            {paired ? <p className="muted small">Pairing the same computer again asks whether to replace its existing connection.</p> : null}
           </div>
         </div>
         <div className="numbered">

@@ -21,6 +21,7 @@ public class AutomationManagementService
     private readonly OnboardingProgressService _progress;
     private readonly ILogger<AutomationManagementService> _logger;
     private readonly EnvironmentVariableService _environmentVariables;
+    private readonly OnboardingPolicy _policy;
 
     public AutomationManagementService(
         IRepository<OnboardingTask> tasks,
@@ -30,8 +31,10 @@ public class AutomationManagementService
         IRepository<TaskExecutionLog> logs,
         OnboardingProgressService progress,
         ILogger<AutomationManagementService> logger,
-        EnvironmentVariableService environmentVariables)
+        EnvironmentVariableService environmentVariables,
+        Microsoft.Extensions.Options.IOptions<OnboardingPolicy> policy)
     {
+        _policy = policy.Value;
         _environmentVariables = environmentVariables;
         _tasks = tasks;
         _plans = plans;
@@ -54,6 +57,8 @@ public class AutomationManagementService
         {
             return null;
         }
+
+        await ExpireApprovalsAsync(null, deviceId);
 
         var plans = await _plans.Query()
             .Where(item => item.Scan.DeviceId == deviceId && item.Status == AIPlan.Active
@@ -84,6 +89,13 @@ public class AutomationManagementService
                 {
                     await FailAsync(_tasks.Query().Where(item => item.TaskId == task.TaskId),
                         "The project's environment variables changed or could not be read. Ask an administrator to check them, then generate a new plan.");
+                    continue;
+                }
+
+                if (agentTask.ActionType == TaskActions.VerifyEnvironment && agentTask.Verify is not { Count: > 0 })
+                {
+                    await FailAsync(_tasks.Query().Where(item => item.TaskId == task.TaskId),
+                        "The project no longer has software requirements to verify. Generate a new plan.");
                     continue;
                 }
 
@@ -121,6 +133,13 @@ public class AutomationManagementService
 
         task.Status = status;
         task.CompletedAt = DateTime.UtcNow;
+        task.StatusNote = status == TaskStates.Failed && task.ActionType == TaskActions.WriteEnvFile && request.ExitCode == EnvConflict.ExitCode
+            ? EnvConflict.Note
+            : null;
+        if (status == TaskStates.Completed && task.ActionType is TaskActions.InstallSoftware or TaskActions.UpdateSoftware)
+        {
+            await RerunVerificationAsync(task);
+        }
         _logs.Add(new TaskExecutionLog
         {
             TaskId = taskId,
@@ -135,6 +154,58 @@ public class AutomationManagementService
         await _logs.SaveAsync();
         await _progress.RefreshAsync(task.Plan.DeveloperId);
         _logger.LogInformation("Task {TaskId} finished as {Status} on device {DeviceId}", taskId, status, deviceId);
+    }
+
+    /// <summary>A failed verification is run again once a tool it was waiting for has been installed.</summary>
+    private async Task RerunVerificationAsync(OnboardingTask finished)
+    {
+        var verification = await _tasks.Query()
+            .Include(item => item.Approvals)
+            .FirstOrDefaultAsync(item => item.PlanId == finished.PlanId && item.ActionType == TaskActions.VerifyEnvironment
+                && item.Status == TaskStates.Failed);
+        if (verification is null || !verification.Dependencies().Contains(finished.Sequence) || !HasValidApproval(verification))
+        {
+            return;
+        }
+
+        var approval = verification.Approvals.OrderByDescending(item => item.ApprovalId).First();
+        if (DateTime.UtcNow - approval.DecidedAt > _policy.ApprovalLifetime)
+        {
+            verification.Status = TaskStates.AwaitingApproval;
+            verification.StatusNote = $"\"{finished.Title}\" finished. Approve verification again to re-check the computer.";
+        }
+        else
+        {
+            verification.Status = TaskStates.Approved;
+            verification.StatusNote = $"Running again because \"{finished.Title}\" finished.";
+        }
+
+        verification.StartedAt = null;
+        verification.CompletedAt = null;
+    }
+
+    /// <summary>An approval that waited too long goes back to the developer for another review.</summary>
+    public async Task ExpireApprovalsAsync(int? developerId, int? deviceId = null)
+    {
+        var cutoff = DateTime.UtcNow - _policy.ApprovalLifetime;
+        var expired = await _tasks.Query()
+            .Where(item => item.Status == TaskStates.Approved
+                && (developerId == null || item.Plan.DeveloperId == developerId)
+                && (deviceId == null || item.Plan.Scan.DeviceId == deviceId)
+                && !item.Approvals.Any(approval => approval.Decision == TaskApproval.Approve && approval.DecidedAt >= cutoff))
+            .ToListAsync();
+        if (expired.Count == 0)
+        {
+            return;
+        }
+
+        foreach (var task in expired)
+        {
+            task.Status = TaskStates.AwaitingApproval;
+            task.StatusNote = $"The approval expired after {_policy.ApprovalLifetime.TotalHours:0} hours. Review and approve this task again.";
+        }
+
+        await _tasks.SaveAsync();
     }
 
     /// <summary>Verification service: the reported versions must satisfy the project requirement.</summary>
@@ -249,8 +320,9 @@ public class AutomationManagementService
 
         return new AgentTask(task.TaskId, task.ActionType, task.Title, task.SoftwareKey, task.TargetVersion, task.VersionRule,
             task.RepositoryUrl, task.Branch,
-            repository is null && !writesEnvFile ? null : InputRules.ToFolderName(project.Name),
-            repository is null ? null : InputRules.ToFolderName(repository.Name),
-            task.DependencyType, task.SettingKey, verify, variables);
+            repository is null && !writesEnvFile ? null : ProjectService.FolderOf(project),
+            repository is null ? null : task.RepositoryFolder ?? InputRules.ToFolderName(repository.Name),
+            task.DependencyType, task.SettingKey, verify, variables,
+            task.WorkingFolder, task.OverwriteLocalValues, task.RemoveManagedVariables);
     }
 }

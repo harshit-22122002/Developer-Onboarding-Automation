@@ -1,17 +1,23 @@
 import { useState } from 'react'
-import type { ChangeEvent, ReactNode, SubmitEvent } from 'react'
+import type { ChangeEvent, ReactNode } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { errorMessage } from '../api'
+import { SelectField, TextArea, TextField, useValidation } from '../forms'
 import { Icon } from '../icons'
+import { ProjectForm } from '../ProjectDrawer'
 import type { AssignedDeveloper, Catalog, CatalogOption, Developer, EnvironmentVariable, ProjectDetail, Repository, Requirement } from '../types'
-import { Badge, Drawer, Empty, IconButton, Messages, Page, Panel, Person, Table, Tile, formatDate, plural, send, useAction, useApi } from '../ui'
+import { Badge, Drawer, Empty, IconButton, Messages, Page, Panel, Person, Table, Tile, Warnings, formatDate, plural, send, useAction, useApi } from '../ui'
 import type { Action } from '../ui'
+import {
+  branch, check, folderName, maxLength, normalizeSubfolder, parseEnvFile, repositoryIdentity, repositoryUrl, required, singleLine, subfolder,
+  uniqueName, variableName, variableValue, version,
+} from '../validation'
 
 interface SectionProps {
   projectId: string
   action: Action
   /** Runs a change, reloads the project when it succeeds, and resolves to true on success. */
   mutate: (work: () => Promise<unknown>, message: string) => Promise<boolean>
+  reload: () => void
 }
 
 const TABS = ['software', 'repositories', 'environment', 'developers', 'settings'] as const
@@ -24,6 +30,8 @@ const RULE_LABELS: Record<string, string> = {
 }
 
 const DEPENDENCY_LABELS: Record<string, string> = { None: 'None', Npm: 'npm install', DotNet: 'dotnet restore' }
+const MAX_VARIABLES = 100
+const MAX_IMPORT_BYTES = 256 * 1024
 
 export default function ProjectDetailPage() {
   const { id = '' } = useParams()
@@ -39,6 +47,7 @@ export default function ProjectDetailPage() {
   const section: SectionProps = {
     projectId: id,
     action,
+    reload: project.reload,
     mutate: async (work, message) => {
       const result = await action.run(work, message)
       if (result) project.reload()
@@ -72,9 +81,11 @@ export default function ProjectDetailPage() {
       subtitle={data?.description}
       actions={data && tab !== 'settings' ? <button type="button" onClick={() => show('settings')}>Edit details</button> : null}
     >
-      <Messages error={action.error || project.error || catalog.error || developers.error} message={action.message} />
+      <Messages error={action.error} message={action.message} />
+      <Messages error={project.error || catalog.error || developers.error} onRetry={() => { project.reload(); catalog.reload(); developers.reload() }} />
       {data && catalog.data ? (
         <>
+          <Warnings title="Software conflicts for assigned developers" items={data.warnings} />
           <div className="tabs" role="tablist" aria-label="Project sections">
             {tabs.map(([key, label, count]) => (
               <button key={key} type="button" role="tab" aria-selected={key === tab} onClick={() => show(key)}>
@@ -84,14 +95,13 @@ export default function ProjectDetailPage() {
           </div>
           <div role="tabpanel" className="stack">
             {tab === 'software' ? <Requirements {...section} items={data.requirements} catalog={catalog.data} /> : null}
-            {tab === 'repositories' ? <Repositories {...section} items={data.repositories} catalog={catalog.data} /> : null}
-            {tab === 'environment' ? (
-              <EnvironmentVariables {...section} items={data.environmentVariables} hasRepositories={data.repositories.length > 0} reload={project.reload} />
-            ) : null}
+            {tab === 'repositories' ? <Repositories {...section} items={data.repositories} catalog={catalog.data} projectFolder={data.folderName} /> : null}
+            {tab === 'environment' ? <EnvironmentVariables {...section} items={data.environmentVariables} hasRepositories={data.repositories.length > 0} /> : null}
             {tab === 'developers' ? <AssignedDevelopers {...section} items={data.developers} developers={developers.data ?? []} /> : null}
             {tab === 'settings' ? (
               <>
-                <ProjectForm key={data.projectId} project={data} busy={action.busy} onSave={(body) => section.mutate(() => send(`/api/projects/${id}`, 'PUT', body), 'Project saved.')} />
+                <ProjectForm key={`${data.projectId}-${data.revision}`} project={data} onReload={project.reload}
+                  onSaved={() => section.mutate(async () => undefined, 'Project saved.')} />
                 <Panel className="danger-zone">
                   <div className="between">
                     <div>
@@ -110,71 +120,50 @@ export default function ProjectDetailPage() {
   )
 }
 
-/** Open and close state for a section's add/edit drawer. */
-function useEditor<T>(empty: T, action: Action) {
-  const [state, setState] = useState<{ id: number | null; form: T } | null>(null)
+/** Which item a section's drawer is editing: an existing item, 'new', or nothing. */
+function useEditor<T>(action: Action) {
+  const [editing, setEditing] = useState<T | 'new' | null>(null)
   return {
-    open: state !== null,
-    id: state?.id ?? null,
-    form: state?.form ?? empty,
-    add: () => { action.clear(); setState({ id: null, form: empty }) },
-    edit: (id: number, form: T) => { action.clear(); setState({ id, form }) },
-    set: (form: T) => setState((previous) => (previous ? { ...previous, form } : previous)),
-    close: () => setState(null),
-    cancel: () => { action.clear(); setState(null) },
+    editing,
+    open: (target: T | 'new') => { action.clear(); setEditing(target) },
+    close: () => setEditing(null),
   }
 }
 
-function AddButton({ onClick, children }: { onClick: () => void; children: ReactNode }) {
-  return <button type="button" className="primary" onClick={onClick}><Icon name="plus" small />{children}</button>
+interface EditorProps<T> {
+  section: SectionProps
+  item: T | null
+  items: T[]
+  onClose: () => void
 }
 
-type ProjectDetails = Pick<ProjectDetail, 'name' | 'description' | 'instructions'>
+/** State and saving shared by every add/edit drawer on this page. */
+function useEditorForm<K extends string>(section: SectionProps, initial: Record<K, string>, onClose: () => void) {
+  const action = useAction()
+  const [form, setForm] = useState(initial)
+  const change = (field: K, value: string) => setForm((previous) => ({ ...previous, [field]: value }))
 
-function ProjectForm({ project, busy, onSave }: { project: ProjectDetail; busy: boolean; onSave: (body: ProjectDetails) => void }) {
-  const [form, setForm] = useState<ProjectDetails>({ name: project.name, description: project.description, instructions: project.instructions })
-  const set = (field: keyof ProjectDetails) => (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setForm({ ...form, [field]: event.target.value })
-
-  function submit(event: SubmitEvent<HTMLFormElement>) {
-    event.preventDefault()
-    onSave(form)
+  async function save(work: () => Promise<unknown>, message: string) {
+    if (await action.run(work)) {
+      onClose()
+      section.mutate(async () => undefined, message)
+    }
   }
 
-  return (
-    <Panel title="Project details">
-      <form className="stack" onSubmit={submit}>
-        <div className="grid two">
-          <label>Name<input value={form.name} onChange={set('name')} required maxLength={150} /></label>
-          <label>Description<input value={form.description} onChange={set('description')} maxLength={1000} /></label>
-        </div>
-        <label>Setup instructions<textarea rows={4} value={form.instructions} onChange={set('instructions')} maxLength={4000} /></label>
-        <div><button type="submit" className="primary" disabled={busy}>Save changes</button></div>
-      </form>
-    </Panel>
-  )
+  const drawer = { action, onClose, onReload: () => { onClose(); section.reload() } }
+  return { form, setForm, change, action, save, drawer }
 }
 
-const EMPTY_REQUIREMENT = { category: 'Software', softwareKey: '', requiredVersion: '', versionRule: 'Minimum', approvedSource: '' }
+function AddButton({ onClick, children, disabled }: { onClick: () => void; children: ReactNode; disabled?: boolean }) {
+  return <button type="button" className="primary" onClick={onClick} disabled={disabled}><Icon name="plus" small />{children}</button>
+}
 
-function Requirements({ projectId, action, mutate, items, catalog }: SectionProps & { items: Requirement[]; catalog: Catalog }) {
-  const editor = useEditor(EMPTY_REQUIREMENT, action)
-  const { form, id } = editor
-  const isSetting = form.category === 'Setting'
-  const options: CatalogOption[] = isSetting ? catalog.settings : catalog.software
-  const setting = isSetting ? catalog.settings.find((item) => item.key === form.softwareKey) : undefined
-
-  async function submit() {
-    const body = isSetting ? { category: 'Setting', softwareKey: form.softwareKey } : form
-    const saved = await mutate(
-      () => (id ? send(`/api/requirements/${id}`, 'PUT', body) : send(`/api/projects/${projectId}/requirements`, 'POST', body)),
-      id ? 'Requirement updated. Affected tasks need a new approval.' : 'Requirement added.',
-    )
-    if (saved) editor.close()
-  }
+function Requirements({ items, catalog, ...section }: SectionProps & { items: Requirement[]; catalog: Catalog }) {
+  const editor = useEditor<Requirement>(section.action)
 
   function remove(item: Requirement) {
     if (!window.confirm(`Remove ${item.softwareName}?`)) return
-    mutate(() => send(`/api/requirements/${item.requirementId}`, 'DELETE'), 'Requirement removed.')
+    section.mutate(() => send(`/api/requirements/${item.requirementId}`, 'DELETE'), 'Requirement removed.')
   }
 
   return (
@@ -183,7 +172,7 @@ function Requirements({ projectId, action, mutate, items, catalog }: SectionProp
         flush
         title="Software requirements"
         subtitle="The agent checks for these and installs anything missing."
-        actions={<AddButton onClick={editor.add}>Add software</AddButton>}
+        actions={<AddButton onClick={() => editor.open('new')}>Add software</AddButton>}
       >
         {items.length === 0 ? <Empty>No software requirements yet.</Empty> : (
           <Table
@@ -195,72 +184,84 @@ function Requirements({ projectId, action, mutate, items, catalog }: SectionProp
                 <td><span className="chip">{item.category === 'Setting' ? 'Setting' : item.versionRule}</span></td>
                 <td className="muted">{item.approvedSource}</td>
                 <td className="actions">
-                  {item.category === 'Setting' ? null : (
-                    <IconButton icon="edit" label={`Edit ${item.softwareName}`} onClick={() => editor.edit(item.requirementId, {
-                      category: item.category, softwareKey: item.softwareKey, requiredVersion: item.versionRule === 'Latest' ? '' : item.requiredVersion,
-                      versionRule: item.versionRule, approvedSource: item.approvedSource,
-                    })} />
-                  )}
-                  <IconButton icon="trash" danger label={`Remove ${item.softwareName}`} onClick={() => remove(item)} disabled={action.busy} />
+                  {item.category === 'Setting' ? null : <IconButton icon="edit" label={`Edit ${item.softwareName}`} onClick={() => editor.open(item)} />}
+                  <IconButton icon="trash" danger label={`Remove ${item.softwareName}`} onClick={() => remove(item)} disabled={section.action.busy} />
                 </td>
               </tr>
             ))}
           />
         )}
       </Panel>
-      {editor.open ? (
-        <Drawer title={id ? 'Edit requirement' : 'Add software'} submitLabel={id ? 'Save changes' : 'Add'} action={action} onClose={editor.cancel} onSubmit={submit}>
-          <label>Type
-            <select value={form.category} onChange={(event) => editor.set({ ...EMPTY_REQUIREMENT, category: event.target.value })} disabled={Boolean(id)}>
-              <option value="Software">Software</option>
-              <option value="Setting">Environment setting</option>
-            </select>
-          </label>
-          <label>{isSetting ? 'Setting' : 'Software'}
-            <select value={form.softwareKey} onChange={(event) => editor.set({ ...form, softwareKey: event.target.value })} required disabled={Boolean(id)}>
-              <option value="">Select...</option>
-              {options.map((option) => <option key={option.key} value={option.key}>{option.name}</option>)}
-            </select>
-            {setting ? <span className="hint">{setting.description}</span> : null}
-          </label>
-          {isSetting ? null : (
-            <>
-              <label>Version rule
-                <select value={form.versionRule} onChange={(event) => editor.set({ ...form, versionRule: event.target.value })}>
-                  {catalog.versionRules.map((rule) => <option key={rule} value={rule}>{RULE_LABELS[rule] ?? rule}</option>)}
-                </select>
-              </label>
-              {form.versionRule === 'Latest' ? null : (
-                <label>Version
-                  <input value={form.requiredVersion} onChange={(event) => editor.set({ ...form, requiredVersion: event.target.value })} placeholder="e.g. 20.x or 8.0" required />
-                </label>
-              )}
-            </>
-          )}
-        </Drawer>
+      {editor.editing ? (
+        <RequirementDrawer section={section} item={editor.editing === 'new' ? null : editor.editing} items={items} catalog={catalog} onClose={editor.close} />
       ) : null}
     </>
   )
 }
 
-const EMPTY_REPOSITORY = { name: '', url: '', branch: 'main', dependencyType: 'None' }
+const EMPTY_REQUIREMENT = { category: 'Software', softwareKey: '', versionRule: 'Minimum', requiredVersion: '' }
 
-function Repositories({ projectId, action, mutate, items, catalog }: SectionProps & { items: Repository[]; catalog: Catalog }) {
-  const editor = useEditor(EMPTY_REPOSITORY, action)
-  const { form, id } = editor
-  const set = (field: keyof typeof EMPTY_REPOSITORY) => (event: ChangeEvent<HTMLInputElement | HTMLSelectElement>) => editor.set({ ...form, [field]: event.target.value })
+function RequirementDrawer({ section, item, items, catalog, onClose }: EditorProps<Requirement> & { catalog: Catalog }) {
+  const { form, setForm, change, action, save, drawer } = useEditorForm(section, item ? {
+    category: item.category, softwareKey: item.softwareKey, versionRule: item.versionRule,
+    requiredVersion: item.versionRule === 'Latest' ? '' : item.requiredVersion,
+  } : EMPTY_REQUIREMENT, onClose)
+  const isSetting = form.category === 'Setting'
+  const taken = new Set(items.filter((other) => other.requirementId !== item?.requirementId).map((other) => other.softwareKey))
+  const options: CatalogOption[] = isSetting ? catalog.settings : catalog.software
+  const setting = isSetting ? catalog.settings.find((option) => option.key === form.softwareKey) : undefined
+  const software = isSetting ? undefined : catalog.software.find((option) => option.key === form.softwareKey)
+  const needsVersion = !isSetting && form.versionRule !== 'Latest'
+  const validation = useValidation(form, {
+    softwareKey: required(isSetting ? 'Choose a setting.' : 'Choose software.')(form.softwareKey)
+      || (taken.has(form.softwareKey) ? 'This project already has a requirement for that item.' : ''),
+    requiredVersion: needsVersion ? version(software?.name ?? 'This software', software?.available, form.versionRule)(form.requiredVersion) : '',
+  }, (field, value) => (field === 'category' ? setForm({ ...EMPTY_REQUIREMENT, category: value }) : change(field, value)), action.fields)
 
-  async function submit() {
-    const saved = await mutate(
-      () => (id ? send(`/api/repositories/${id}`, 'PUT', form) : send(`/api/projects/${projectId}/repositories`, 'POST', form)),
-      id ? 'Repository updated.' : 'Repository added.',
-    )
-    if (saved) editor.close()
+  function submit() {
+    if (!validation.validate()) return
+    const body = isSetting ? { category: 'Setting', softwareKey: form.softwareKey } : {
+      ...form, requiredVersion: needsVersion ? form.requiredVersion.trim() : null, approvedSource: item?.approvedSource,
+    }
+    if (item) save(() => send(`/api/requirements/${item.requirementId}`, 'PUT', { ...body, revision: item.revision }), 'Requirement saved. Open setup plans were updated.')
+    else save(() => send(`/api/projects/${section.projectId}/requirements`, 'POST', body), 'Requirement added.')
   }
+
+  const example = software?.available ? `${software.available.majors?.at(-1) ?? software.available.oldest}` : '20.x'
+  return (
+    <Drawer {...drawer} title={item ? 'Edit requirement' : 'Add software'} submitLabel={item ? 'Save changes' : 'Add'} onSubmit={submit} hideError={validation.showsServerError}>
+      <SelectField label="Type" binding={validation.field('category')} disabled={Boolean(item)}>
+        <option value="Software">Software</option>
+        <option value="Setting">Environment setting</option>
+      </SelectField>
+      <SelectField label={isSetting ? 'Setting' : 'Software'} binding={validation.field('softwareKey')} disabled={Boolean(item)}
+        hint={setting?.description ?? (options.every((option) => taken.has(option.key)) ? 'Every item of this type is already added.' : undefined)}>
+        <option value="">Select...</option>
+        {options.map((option) => (
+          <option key={option.key} value={option.key} disabled={taken.has(option.key)}>{option.name}{taken.has(option.key) ? ' (already added)' : ''}</option>
+        ))}
+      </SelectField>
+      {isSetting ? null : (
+        <>
+          <SelectField label="Version rule" binding={validation.field('versionRule')}>
+            {catalog.versionRules.map((rule) => <option key={rule} value={rule}>{RULE_LABELS[rule] ?? rule}</option>)}
+          </SelectField>
+          {needsVersion ? (
+            <TextField label="Version" binding={validation.field('requiredVersion')} placeholder={`e.g. ${example}`} autoComplete="off"
+              hint={software?.available ? `Available: ${software.available.description}` : 'Use a version such as 20.x or 8.0.'} />
+          ) : null}
+        </>
+      )}
+    </Drawer>
+  )
+}
+
+function Repositories({ items, catalog, projectFolder, ...section }: SectionProps & { items: Repository[]; catalog: Catalog; projectFolder: string }) {
+  const editor = useEditor<Repository>(section.action)
 
   function remove(item: Repository) {
     if (!window.confirm(`Remove ${item.name}?`)) return
-    mutate(() => send(`/api/repositories/${item.repositoryId}`, 'DELETE'), 'Repository removed.')
+    section.mutate(() => send(`/api/repositories/${item.repositoryId}`, 'DELETE'), 'Repository removed.')
   }
 
   return (
@@ -268,8 +269,8 @@ function Repositories({ projectId, action, mutate, items, catalog }: SectionProp
       <Panel
         flush
         title="Repositories"
-        subtitle="Cloned into the developer’s DevOnboarding workspace."
-        actions={<AddButton onClick={editor.add}>Add repository</AddButton>}
+        subtitle={<>Cloned into <span className="mono">DevOnboarding\{projectFolder}</span> on the developer’s computer.</>}
+        actions={<AddButton onClick={() => editor.open('new')}>Add repository</AddButton>}
       >
         {items.length === 0 ? <Empty icon="git">No repositories added.</Empty> : (
           <ul className="list">
@@ -281,98 +282,85 @@ function Repositories({ projectId, action, mutate, items, catalog }: SectionProp
                   <div className="muted small mono break">{item.url}</div>
                 </div>
                 <span className="chip"><Icon name="git" small />{item.branch}</span>
-                {item.dependencyType === 'None' ? null : <span className="chip">{DEPENDENCY_LABELS[item.dependencyType] ?? item.dependencyType}</span>}
+                {item.dependencyType === 'None' ? null : (
+                  <span className="chip">{DEPENDENCY_LABELS[item.dependencyType] ?? item.dependencyType}{item.workingFolder ? ` in ${item.workingFolder}` : ''}</span>
+                )}
                 <span className="nowrap">
-                  <IconButton icon="edit" label={`Edit ${item.name}`} onClick={() => editor.edit(item.repositoryId, { name: item.name, url: item.url, branch: item.branch, dependencyType: item.dependencyType })} />
-                  <IconButton icon="trash" danger label={`Remove ${item.name}`} onClick={() => remove(item)} disabled={action.busy} />
+                  <IconButton icon="edit" label={`Edit ${item.name}`} onClick={() => editor.open(item)} />
+                  <IconButton icon="trash" danger label={`Remove ${item.name}`} onClick={() => remove(item)} disabled={section.action.busy} />
                 </span>
               </li>
             ))}
           </ul>
         )}
       </Panel>
-      {editor.open ? (
-        <Drawer title={id ? 'Edit repository' : 'Add repository'} submitLabel={id ? 'Save changes' : 'Add repository'} action={action} onClose={editor.cancel} onSubmit={submit}>
-          <label>Name<input value={form.name} onChange={set('name')} required maxLength={100} /></label>
-          <label>Repository URL<input value={form.url} onChange={set('url')} required placeholder="https://github.com/org/repo.git" /></label>
-          <label>Branch<input value={form.branch} onChange={set('branch')} maxLength={100} /></label>
-          <label>Install dependencies
-            <select value={form.dependencyType} onChange={set('dependencyType')}>
-              {catalog.dependencyTypes.map((type) => <option key={type} value={type}>{DEPENDENCY_LABELS[type] ?? type}</option>)}
-            </select>
-          </label>
-        </Drawer>
+      {editor.editing ? (
+        <RepositoryDrawer section={section} item={editor.editing === 'new' ? null : editor.editing} items={items} catalog={catalog}
+          projectFolder={projectFolder} onClose={editor.close} />
       ) : null}
     </>
   )
 }
 
-const EMPTY_VARIABLE = { name: '', value: '' }
-const VARIABLE_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/
+const EMPTY_REPOSITORY = { name: '', url: '', branch: 'main', dependencyType: 'None', workingFolder: '' }
 
-/** Reads NAME=value lines, skipping blanks and comments. */
-function parseEnvFile(text: string): { name: string; value: string }[] {
-  const entries = new Map<string, string>()
-  text.split(/\r?\n/).forEach((raw, index) => {
-    const line = raw.trim()
-    if (!line || line.startsWith('#')) return
-    const match = /^(?:export\s+)?([^=\s]+)\s*=\s*(.*)$/.exec(line)
-    if (!match || !VARIABLE_NAME.test(match[1])) throw new Error(`Line ${index + 1} is not a valid NAME=value entry.`)
-    let value = match[2].trim()
-    const quote = value[0]
-    if ((quote === '"' || quote === "'") && value.length > 1 && value.endsWith(quote)) value = value.slice(1, -1)
-    if (!value) throw new Error(`Line ${index + 1} has no value for ${match[1]}.`)
-    entries.set(match[1], value)
-  })
-  if (entries.size === 0) throw new Error('Paste at least one NAME=value line.')
-  return [...entries].map(([name, value]) => ({ name, value }))
+function RepositoryDrawer({ section, item, items, catalog, projectFolder, onClose }: EditorProps<Repository> & { catalog: Catalog; projectFolder: string }) {
+  const { form, change, action, save, drawer } = useEditorForm(section, item ? {
+    name: item.name, url: item.url, branch: item.branch, dependencyType: item.dependencyType, workingFolder: item.workingFolder ?? '',
+  } : EMPTY_REPOSITORY, onClose)
+  const others = items.filter((other) => other.repositoryId !== item?.repositoryId)
+  const chosenBranch = form.branch.trim() || 'main'
+  const installs = form.dependencyType !== 'None'
+  const duplicate = others.find((other) => other.branch === chosenBranch && repositoryIdentity(other.url) === repositoryIdentity(form.url))
+  const validation = useValidation(form, {
+    name: check(form.name, required('Enter a repository name.'), singleLine('Repository name'), maxLength(100, 'Repository name'),
+      uniqueName(others.map((other) => other.name), 'repository')),
+    url: repositoryUrl(form.url) || (duplicate ? `This repository and branch are already added as "${duplicate.name}".` : ''),
+    branch: branch(form.branch),
+    workingFolder: installs ? subfolder(form.workingFolder) : '',
+  }, change, action.fields)
+
+  function submit() {
+    if (!validation.validate()) return
+    const body = {
+      name: form.name.trim(), url: form.url.trim(), branch: chosenBranch, dependencyType: form.dependencyType,
+      workingFolder: installs ? normalizeSubfolder(form.workingFolder) : '',
+    }
+    if (item) save(() => send(`/api/repositories/${item.repositoryId}`, 'PUT', { ...body, revision: item.revision }), 'Repository saved.')
+    else save(() => send(`/api/projects/${section.projectId}/repositories`, 'POST', body), 'Repository added.')
+  }
+
+  return (
+    <Drawer {...drawer} title={item ? 'Edit repository' : 'Add repository'} submitLabel={item ? 'Save changes' : 'Add repository'} onSubmit={submit} hideError={validation.showsServerError}>
+      <TextField label="Name" binding={validation.field('name')} counter={100} autoComplete="off"
+        hint={form.name.trim() ? <>Folder: <span className="mono">{projectFolder}\{folderName(form.name)}</span></> : undefined} />
+      <TextField label="Repository URL" binding={validation.field('url')} placeholder="https://github.com/org/repo.git" autoComplete="off" spellCheck={false}
+        hint="An https:// or git@host:path URL without credentials." />
+      <TextField label="Branch" optional binding={validation.field('branch')} counter={100} placeholder="main" autoComplete="off" spellCheck={false}
+        hint="Leave empty to use main." />
+      <SelectField label="Install dependencies" binding={validation.field('dependencyType')}>
+        {catalog.dependencyTypes.map((type) => <option key={type} value={type}>{DEPENDENCY_LABELS[type] ?? type}</option>)}
+      </SelectField>
+      {installs ? (
+        <TextField label="Dependency folder" optional binding={validation.field('workingFolder')} counter={200} placeholder="src/web" autoComplete="off" spellCheck={false}
+          hint={`Folder inside the repository that holds ${form.dependencyType === 'Npm' ? 'package.json' : 'the .NET solution or project'}. Leave empty for the root.`} />
+      ) : null}
+    </Drawer>
+  )
 }
 
-function EnvironmentVariables({ projectId, action, mutate, items, hasRepositories, reload }: SectionProps & {
-  items: EnvironmentVariable[]; hasRepositories: boolean; reload: () => void
-}) {
-  const editor = useEditor(EMPTY_VARIABLE, action)
-  const { form, id } = editor
+function EnvironmentVariables({ items, hasRepositories, ...section }: SectionProps & { items: EnvironmentVariable[]; hasRepositories: boolean }) {
+  const editor = useEditor<EnvironmentVariable>(section.action)
   const [shown, setShown] = useState<number[]>([])
-  const [importing, setImporting] = useState<string | null>(null)
-  const path = `/api/projects/${projectId}/environment-variables`
-
-  async function submit() {
-    const saved = await mutate(
-      () => (id ? send(`/api/environment-variables/${id}`, 'PUT', form) : send(path, 'POST', form)),
-      id ? 'Environment variable updated.' : 'Environment variable added.',
-    )
-    if (saved) editor.close()
-  }
-
-  async function importFile() {
-    const result = await action.run(async () => {
-      const entries = parseEnvFile(importing ?? '')
-      let saved = 0
-      try {
-        for (const entry of entries) {
-          const existing = items.find((item) => item.name.toLowerCase() === entry.name.toLowerCase())
-          try {
-            await (existing ? send(`/api/environment-variables/${existing.environmentVariableId}`, 'PUT', entry) : send(path, 'POST', entry))
-          } catch (err) {
-            throw new Error(`${entry.name}: ${errorMessage(err)}${saved ? ` (${plural(saved, 'variable')} saved before this.)` : ''}`)
-          }
-          saved++
-        }
-      } finally {
-        if (saved) reload()
-      }
-      return saved
-    }, (saved) => `${plural(saved, 'environment variable')} imported.`)
-    if (result) setImporting(null)
-  }
+  const [importing, setImporting] = useState(false)
 
   function remove(item: EnvironmentVariable) {
-    if (!window.confirm(`Remove ${item.name}?`)) return
-    mutate(() => send(`/api/environment-variables/${item.environmentVariableId}`, 'DELETE'), 'Environment variable removed.')
+    if (!window.confirm(`Remove ${item.name}? The next setup plan removes it from developers’ .env files.`)) return
+    section.mutate(() => send(`/api/environment-variables/${item.environmentVariableId}`, 'DELETE'), 'Environment variable removed.')
   }
 
   const toggle = (variableId: number) => setShown(shown.includes(variableId) ? shown.filter((item) => item !== variableId) : [...shown, variableId])
+  const full = items.length >= MAX_VARIABLES
 
   return (
     <>
@@ -382,11 +370,12 @@ function EnvironmentVariables({ projectId, action, mutate, items, hasRepositorie
         subtitle={<>Written to a <span className="mono">.env</span> file {hasRepositories ? 'in each cloned repository' : 'in the project folder'} after the developer approves.</>}
         actions={(
           <>
-            <button type="button" onClick={() => { action.clear(); setImporting('') }}><Icon name="upload" small />Import .env</button>
-            <AddButton onClick={editor.add}>Add variable</AddButton>
+            <button type="button" onClick={() => { section.action.clear(); setImporting(true) }}><Icon name="upload" small />Import .env</button>
+            <AddButton onClick={() => editor.open('new')} disabled={full}>Add variable</AddButton>
           </>
         )}
       >
+        {full ? <p className="alert warn">This project has reached the limit of {MAX_VARIABLES} variables.</p> : null}
         {items.length === 0 ? <Empty icon="key">No environment variables added.</Empty> : (
           <Table
             columns={['Name', 'Value', '']}
@@ -404,8 +393,8 @@ function EnvironmentVariables({ projectId, action, mutate, items, hasRepositorie
                     )}
                   </td>
                   <td className="actions">
-                    <IconButton icon="edit" label={`Edit ${item.name}`} onClick={() => editor.edit(item.environmentVariableId, { name: item.name, value: item.value ?? '' })} />
-                    <IconButton icon="trash" danger label={`Remove ${item.name}`} onClick={() => remove(item)} disabled={action.busy} />
+                    <IconButton icon="edit" label={`Edit ${item.name}`} onClick={() => editor.open(item)} />
+                    <IconButton icon="trash" danger label={`Remove ${item.name}`} onClick={() => remove(item)} disabled={section.action.busy} />
                   </td>
                 </tr>
               )
@@ -414,50 +403,100 @@ function EnvironmentVariables({ projectId, action, mutate, items, hasRepositorie
         )}
       </Panel>
       <p className="muted small row"><Icon name="lock" small />Values are encrypted. Developers see only the names, and values are never sent to the AI.</p>
-      {editor.open ? (
-        <Drawer title={id ? 'Edit environment variable' : 'Add environment variable'} submitLabel="Save variable" action={action} onClose={editor.cancel} onSubmit={submit}>
-          <label>Name
-            <input
-              className="mono"
-              value={form.name}
-              onChange={(event) => editor.set({ ...form, name: event.target.value })}
-              required
-              maxLength={100}
-              pattern="[A-Za-z_][A-Za-z0-9_]*"
-              title="Letters, digits and underscores. Cannot start with a digit."
-              placeholder="API_URL"
-              autoComplete="off"
-            />
-            <span className="hint">Letters, digits and underscores.</span>
-          </label>
-          <label>Value
-            <input className="mono" value={form.value} onChange={(event) => editor.set({ ...form, value: event.target.value })} required maxLength={2000} spellCheck={false} autoComplete="off" />
-          </label>
-        </Drawer>
+      {editor.editing ? (
+        <VariableDrawer section={section} item={editor.editing === 'new' ? null : editor.editing} items={items} onClose={editor.close} />
       ) : null}
-      {importing !== null ? (
-        <Drawer title="Import .env" submitLabel="Import variables" action={action} onClose={() => { action.clear(); setImporting(null) }} onSubmit={importFile}>
-          <label>Paste .env contents
-            <textarea className="mono" rows={10} value={importing} onChange={(event) => setImporting(event.target.value)} required spellCheck={false} placeholder={'API_URL=https://api.example.com\nPORT=3000'} />
-            <span className="hint">Each line becomes one variable. Existing names get the new value.</span>
-          </label>
-        </Drawer>
-      ) : null}
+      {importing ? <ImportDrawer section={section} items={items} onClose={() => setImporting(false)} /> : null}
     </>
   )
 }
 
-function AssignedDevelopers({ projectId, action, mutate, items, developers }: SectionProps & { items: AssignedDeveloper[]; developers: Developer[] }) {
-  const editor = useEditor('', action)
+function VariableDrawer({ section, item, items, onClose }: EditorProps<EnvironmentVariable>) {
+  const { form, change, action, save, drawer } = useEditorForm(section, { name: item?.name ?? '', value: item?.value ?? '' }, onClose)
+  const others = items.filter((other) => other.environmentVariableId !== item?.environmentVariableId)
+  const validation = useValidation(form, {
+    name: check(form.name, variableName, (value) => (others.some((other) => other.name.toLowerCase() === value.trim().toLowerCase())
+      ? `${value.trim()} is already defined for this project.` : '')),
+    value: variableValue(form.value),
+  }, change, action.fields)
+
+  function submit() {
+    if (!validation.validate()) return
+    const body = { name: form.name.trim(), value: form.value }
+    if (item) save(() => send(`/api/environment-variables/${item.environmentVariableId}`, 'PUT', { ...body, revision: item.revision }), 'Environment variable saved.')
+    else save(() => send(`/api/projects/${section.projectId}/environment-variables`, 'POST', body), 'Environment variable added.')
+  }
+
+  return (
+    <Drawer {...drawer} title={item ? 'Edit environment variable' : 'Add environment variable'} submitLabel="Save variable" onSubmit={submit} hideError={validation.showsServerError}>
+      <TextField label="Name" className="mono" binding={validation.field('name')} counter={100} placeholder="API_URL" autoComplete="off" spellCheck={false}
+        hint="Letters, digits and underscores." />
+      <TextField label="Value" className="mono" binding={validation.field('value')} counter={2000} spellCheck={false} autoComplete="off" />
+    </Drawer>
+  )
+}
+
+function ImportDrawer({ section, items, onClose }: { section: SectionProps; items: EnvironmentVariable[]; onClose: () => void }) {
+  const { form, change, action, save, drawer } = useEditorForm(section, { variables: '' }, onClose)
+  const [fileError, setFileError] = useState('')
+  const parsed = parseEnvFile(form.variables)
+  const existing = new Set(items.map((item) => item.name.toLowerCase()))
+  const updates = parsed.entries.filter((entry) => existing.has(entry.name.toLowerCase())).length
+  const added = parsed.entries.length - updates
+  const tooMany = items.length + added > MAX_VARIABLES ? `A project can have at most ${MAX_VARIABLES} environment variables.` : ''
+  const validation = useValidation(form, { variables: parsed.error || tooMany }, change, action.fields)
+
+  async function load(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    setFileError('')
+    if (!file) return
+    if (file.size > MAX_IMPORT_BYTES) {
+      setFileError('This file is too large. Choose a .env file under 256 KB.')
+      return
+    }
+    try {
+      const text = await file.text()
+      if (text.includes('\0')) setFileError('This does not look like a text file.')
+      else change('variables', text.replace(/^\uFEFF/, ''))
+    } catch {
+      setFileError('This file could not be read.')
+    }
+  }
+
+  function submit() {
+    if (!validation.validate()) return
+    save(() => send(`/api/projects/${section.projectId}/environment-variables/import`, 'POST', { variables: parsed.entries }),
+      `${plural(parsed.entries.length, 'environment variable')} imported.`)
+  }
+
+  return (
+    <Drawer {...drawer} title="Import .env" submitLabel="Import variables" onSubmit={submit} hideError={validation.showsServerError}>
+      <label>Choose a .env file
+        <input type="file" onChange={load} />
+      </label>
+      {fileError ? <p className="field-error" role="alert">{fileError}</p> : null}
+      <TextArea label="Or paste .env contents" className="mono" rows={10} binding={validation.field('variables')} spellCheck={false}
+        placeholder={'API_URL=https://api.example.com\nPORT=3000'} hint="Each line becomes one variable. Existing names get the new value." />
+      {parsed.entries.length && !tooMany ? (
+        <p className="alert info" role="status">{plural(added, 'new variable')}{updates ? ` and ${plural(updates, 'update')} to existing ones` : ''}.</p>
+      ) : null}
+    </Drawer>
+  )
+}
+
+function AssignedDevelopers({ items, developers, ...section }: SectionProps & { items: AssignedDeveloper[]; developers: Developer[] }) {
+  const [open, setOpen] = useState(false)
   const available = developers.filter((developer) => developer.isActive && !items.some((item) => item.developerId === developer.developerId))
 
-  async function assign() {
-    if (await mutate(() => send(`/api/projects/${projectId}/developers/${editor.form}`, 'POST'), 'Developer assigned.')) editor.close()
+  function unassign(item: AssignedDeveloper) {
+    if (!window.confirm(`Unassign ${item.fullName || item.email}? Their open tasks for this project are skipped.`)) return
+    section.mutate(() => send(`/api/projects/${section.projectId}/developers/${item.developerId}`, 'DELETE'), 'Developer unassigned.')
   }
 
   return (
     <>
-      <Panel flush title="Assigned developers" actions={<AddButton onClick={editor.add}>Assign developer</AddButton>}>
+      <Panel flush title="Assigned developers" actions={<AddButton onClick={() => { section.action.clear(); setOpen(true) }}>Assign developer</AddButton>}>
         {items.length === 0 ? <Empty icon="users">No developers assigned.</Empty> : (
           <Table
             columns={['Developer', 'Onboarding', 'Assigned', '']}
@@ -467,26 +506,35 @@ function AssignedDevelopers({ projectId, action, mutate, items, developers }: Se
                 <td><Badge value={item.onboardingStatus} /></td>
                 <td className="muted">{formatDate(item.assignedOn)}</td>
                 <td className="actions">
-                  <button type="button" className="sm danger" disabled={action.busy} onClick={() => mutate(() => send(`/api/projects/${projectId}/developers/${item.developerId}`, 'DELETE'), 'Developer unassigned.')}>Unassign</button>
+                  <button type="button" className="sm danger" disabled={section.action.busy} onClick={() => unassign(item)}>Unassign</button>
                 </td>
               </tr>
             ))}
           />
         )}
       </Panel>
-      {editor.open ? (
-        <Drawer title="Assign developer" submitLabel="Assign" action={action} onClose={editor.cancel} onSubmit={assign}>
-          <label>Developer
-            <select value={editor.form} onChange={(event) => editor.set(event.target.value)} required>
-              <option value="">Select...</option>
-              {available.map((developer) => (
-                <option key={developer.developerId} value={developer.developerId}>{developer.fullName || developer.email} · {developer.employeeCode}</option>
-              ))}
-            </select>
-            {available.length === 0 ? <span className="hint">Every active developer is already assigned.</span> : null}
-          </label>
-        </Drawer>
-      ) : null}
+      {open ? <AssignDrawer section={section} available={available} onClose={() => setOpen(false)} /> : null}
     </>
+  )
+}
+
+function AssignDrawer({ section, available, onClose }: { section: SectionProps; available: Developer[]; onClose: () => void }) {
+  const { form, change, action, save, drawer } = useEditorForm(section, { developerId: '' }, onClose)
+  const validation = useValidation(form, { developerId: required('Choose a developer.')(form.developerId) }, change, action.fields)
+
+  function submit() {
+    if (!validation.validate()) return
+    save(() => send(`/api/projects/${section.projectId}/developers/${form.developerId}`, 'POST'), 'Developer assigned.')
+  }
+
+  return (
+    <Drawer {...drawer} title="Assign developer" submitLabel="Assign" onSubmit={submit} hideError={validation.showsServerError}>
+      <SelectField label="Developer" binding={validation.field('developerId')} hint={available.length === 0 ? 'Every active developer is already assigned.' : undefined}>
+        <option value="">Select...</option>
+        {available.map((developer) => (
+          <option key={developer.developerId} value={developer.developerId}>{developer.fullName || developer.email} · {developer.employeeCode}</option>
+        ))}
+      </SelectField>
+    </Drawer>
   )
 }

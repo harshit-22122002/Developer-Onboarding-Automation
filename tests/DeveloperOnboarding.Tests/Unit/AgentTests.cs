@@ -175,7 +175,12 @@ public class AgentTests
                 EnvironmentVariables = new() { new("PORT", "3000"), new("GREETING", "hello world") }
             };
 
-            var result = await Executor(new FakeScripts(), new FakeDetector(), workspace: root).ExecuteAsync(task, default);
+            var executor = Executor(new FakeScripts(), new FakeDetector(), workspace: root);
+            var conflict = await executor.ExecuteAsync(task, default);
+            Assert.Equal(EnvConflict.ExitCode, conflict.ExitCode);
+            Assert.Contains("PORT=1", File.ReadAllLines(envPath));
+
+            var result = await executor.ExecuteAsync(task with { OverwriteLocalValues = true }, default);
 
             Assert.Equal(TaskStates.Completed, result.Status);
             Assert.Equal(new[] { "# local", "PORT=3000", "KEEP=yes", "GREETING='hello world'" }, File.ReadAllLines(envPath));
@@ -219,20 +224,135 @@ public class AgentTests
         }
     }
 
-    private static AutomationExecutor Executor(FakeScripts scripts, FakeDetector detector, bool dryRun = false, string? workspace = null) =>
-        new(scripts, detector, new EnvironmentScanner(detector), Options.Create(new AgentOptions { DryRun = dryRun, WorkspaceRoot = workspace }),
-            NullLogger<AutomationExecutor>.Instance);
+    [Fact]
+    public async Task Env_file_updates_and_removes_only_the_values_the_agent_wrote()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"doa-{Guid.NewGuid():N}");
+        try
+        {
+            var executor = Executor(new FakeScripts(), new FakeDetector(), workspace: root);
+            var task = Task(TaskActions.WriteEnvFile, project: "shop") with
+            {
+                EnvironmentVariables = new() { new("A", "1"), new("B", "it's \"quoted\"") }
+            };
+            var envPath = Path.Combine(root, "shop", ".env");
+            Assert.Equal(TaskStates.Completed, (await executor.ExecuteAsync(task, default)).Status);
+            File.AppendAllLines(envPath, new[] { "MINE=yes" });
+
+            var updated = task with { EnvironmentVariables = new() { new("B", "2") } };
+            Assert.Equal(TaskStates.Completed, (await executor.ExecuteAsync(updated, default)).Status);
+            Assert.Equal(new[] { "B=2", "MINE=yes" }, File.ReadAllLines(envPath));
+
+            File.WriteAllLines(envPath, new[] { "B=local", "MINE=yes" });
+            Assert.Equal(EnvConflict.ExitCode, (await executor.ExecuteAsync(updated, default)).ExitCode);
+
+            File.WriteAllLines(envPath, new[] { "B=2", "MINE=yes" });
+            var cleanup = task with { EnvironmentVariables = new(), RemoveManagedVariables = true };
+            Assert.Equal(TaskStates.Completed, (await executor.ExecuteAsync(cleanup, default)).Status);
+            Assert.Equal(new[] { "MINE=yes" }, File.ReadAllLines(envPath));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData(unchecked((int)0x8A150109), "Restart Windows")]
+    [InlineData(unchecked((int)0x8A15010C), "permission prompt was declined")]
+    [InlineData(unchecked((int)0x8A150105), "disk space")]
+    public async Task Installer_exit_codes_are_explained(int code, string expected)
+    {
+        var result = await Executor(new FakeScripts { ExitCode = code }, new FakeDetector())
+            .ExecuteAsync(Task(TaskActions.InstallSoftware, SoftwareCatalog.Git, "1.0", VersionRules.Latest), default);
+
+        Assert.Equal(TaskStates.Failed, result.Status);
+        Assert.Contains(expected, result.Error);
+    }
+
+    [Fact]
+    public async Task A_failed_preflight_check_stops_the_task()
+    {
+        var scripts = new FakeScripts();
+        var result = await Executor(scripts, new FakeDetector(), preflight: new FailingPreflight())
+            .ExecuteAsync(Task(TaskActions.InstallSoftware, SoftwareCatalog.Git, "1.0", VersionRules.Latest), default);
+
+        Assert.Equal("Not enough disk space", result.Error);
+        Assert.Empty(scripts.Calls);
+    }
+
+    [Fact]
+    public async Task A_timeout_keeps_the_output_so_far()
+    {
+        var result = await new ProcessRunner().RunAsync(Path.Combine(Environment.SystemDirectory, "cmd.exe"),
+            new[] { "/c", "echo started & ping -n 30 127.0.0.1" }, TimeSpan.FromSeconds(2), default);
+
+        Assert.Equal(ProcessRunner.TimedOut, result.ExitCode);
+        Assert.Contains("started", result.Output);
+        Assert.Contains("Timed out", result.Error);
+    }
+
+    [Fact]
+    public async Task Dependencies_run_in_the_working_folder()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"doa-{Guid.NewGuid():N}");
+        var folder = Path.Combine(root, "shop", "web", "src", "app");
+        Directory.CreateDirectory(folder);
+        try
+        {
+            var scripts = new FakeScripts();
+            var task = Task(TaskActions.InstallDependencies, project: "shop", repository: "web") with
+            {
+                DependencyType = DependencyTypes.Npm, WorkingFolder = "src/app"
+            };
+
+            Assert.Equal(TaskStates.Completed, (await Executor(scripts, new FakeDetector(), workspace: root).ExecuteAsync(task, default)).Status);
+            Assert.Equal(folder, Assert.Single(scripts.Calls).Parameters["Directory"]);
+            Assert.NotNull(TaskValidator.Validate(task with { WorkingFolder = "../outside" }));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData(SoftwareCatalog.Git, "Git", "2.50.1", "2.50.1")]
+    [InlineData(SoftwareCatalog.Git, "GitHub CLI", "2.108.0", null)]
+    [InlineData(SoftwareCatalog.Python, "Python 3.13.6 (64-bit)", "3.13.6150.0", "3.13.6")]
+    [InlineData(SoftwareCatalog.DotNetSdk, "Microsoft .NET SDK 9.0.311 (x64)", "9.3.1126.6814", "9.0.311")]
+    [InlineData(SoftwareCatalog.VsCode, "Microsoft Visual Studio Code (User)", "1.151.1", "1.151.1")]
+    public void Installed_apps_are_read_from_the_registry(string key, string name, string version, string? expected)
+    {
+        Assert.Equal(expected, InstalledApps.FromRegistryEntry(key, name, version));
+    }
+
+    private sealed class FailingPreflight : IPreflight
+    {
+        public Task<string?> CheckAsync(AgentTask task, CancellationToken cancellationToken) =>
+            System.Threading.Tasks.Task.FromResult<string?>("Not enough disk space");
+    }
+
+    private static AutomationExecutor Executor(FakeScripts scripts, FakeDetector detector, bool dryRun = false, string? workspace = null,
+        IPreflight? preflight = null) =>
+        new(scripts, detector, new EnvironmentScanner(detector), Options.Create(new AgentOptions
+        {
+            DryRun = dryRun,
+            WorkspaceRoot = workspace,
+            DataDirectory = workspace is null ? null : Path.Combine(workspace, ".agent")
+        }), NullLogger<AutomationExecutor>.Instance, preflight);
 
     private sealed class FakeScripts : IScriptRunner
     {
         public List<(AgentScript Script, IReadOnlyDictionary<string, string> Parameters)> Calls { get; } = new();
         public Action? OnRun { get; init; }
+        public int ExitCode { get; init; }
 
         public Task<ProcessResult> RunAsync(AgentScript script, IReadOnlyDictionary<string, string> parameters, CancellationToken cancellationToken)
         {
             Calls.Add((script, parameters));
             OnRun?.Invoke();
-            return System.Threading.Tasks.Task.FromResult(new ProcessResult(0, "done", string.Empty));
+            return System.Threading.Tasks.Task.FromResult(new ProcessResult(ExitCode, "done", string.Empty));
         }
     }
 

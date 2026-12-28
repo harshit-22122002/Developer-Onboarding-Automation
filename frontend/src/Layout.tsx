@@ -4,7 +4,7 @@ import { useAuth, useSession } from './auth'
 import { Icon } from './icons'
 import type { IconName } from './icons'
 import type { AdminDashboardData, DeveloperDashboardData, Device, Project, Role, Task } from './types'
-import { Avatar, DeveloperSummary, useApi, withComputer } from './ui'
+import { Avatar, DeveloperSummary, ErrorBoundary, useApi, withComputer } from './ui'
 
 type NavItem = [path: string, label: string, icon: IconName]
 
@@ -70,7 +70,7 @@ export default function Layout() {
 
   async function signOut() {
     await logout()
-    navigate('/')
+    navigate('/', { replace: true })
   }
 
   return (
@@ -108,7 +108,7 @@ export default function Layout() {
           <Search isAdmin={isAdmin} />
         </div>
         <main onClick={() => setMenuOpen(false)}>
-          <DeveloperSummary.Provider value={developerSummary}><Outlet /></DeveloperSummary.Provider>
+          <DeveloperSummary.Provider value={developerSummary}><ErrorBoundary key={pathname}><Outlet /></ErrorBoundary></DeveloperSummary.Provider>
         </main>
       </div>
     </div>
@@ -145,6 +145,7 @@ function Search({ isAdmin }: { isAdmin: boolean }) {
         aria-label="Search projects and tasks"
         placeholder="Search projects, tasks..."
         value={query}
+        maxLength={100}
         onFocus={() => setOpen(true)}
         onChange={(event) => { setQuery(event.target.value); setOpen(true) }}
         onKeyDown={(event) => { if (event.key === 'Escape') reset() }}
@@ -154,7 +155,7 @@ function Search({ isAdmin }: { isAdmin: boolean }) {
           {results.map((item) => (
             <Link key={item.key} to={item.to} onClick={reset}>{item.title}<small>{item.detail}</small></Link>
           ))}
-          {results.length === 0 ? <p className="muted">{projects.data && tasks.data ? 'No matches.' : 'Searching...'}</p> : null}
+          {results.length === 0 ? <p className="muted">{projects.error || tasks.error || (projects.data && tasks.data ? 'No matches.' : 'Searching...')}</p> : null}
         </div>
       ) : null}
     </div>

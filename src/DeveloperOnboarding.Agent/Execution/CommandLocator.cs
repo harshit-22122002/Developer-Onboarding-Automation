@@ -15,6 +15,18 @@ public static class CommandLocator
         .SelectMany(part => part!.Split(';', StringSplitOptions.RemoveEmptyEntries))
         .Distinct(StringComparer.OrdinalIgnoreCase));
 
+    /// <summary>PATH followed by install folders of tools that PATH does not include.</summary>
+    public static string SearchPathWithFallbacks()
+    {
+        var path = SearchPath();
+        var extra = DeveloperOnboarding.Shared.SoftwareCatalog.Software
+            .Where(software => Find(software.Command) is null)
+            .Select(software => DeveloperOnboarding.Agent.Scanning.InstalledApps.KnownExecutables(software.Key).FirstOrDefault())
+            .OfType<string>()
+            .Select(Path.GetDirectoryName);
+        return string.Join(';', extra.Prepend(path));
+    }
+
     public static string? Find(string command)
     {
         foreach (var directory in SearchPath().Split(';'))

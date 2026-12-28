@@ -9,7 +9,7 @@ function greeting() {
 }
 
 export default function AdminDashboard() {
-  const { data, error } = useApi<AdminDashboardData>('/api/dashboard/admin', 15000)
+  const { data, error, reload } = useApi<AdminDashboardData>('/api/dashboard/admin', 15000)
   const failed = useApi<Task[]>(data?.failedTasks ? '/api/tasks?status=Failed' : null, 15000)
   const unassigned = data?.onboarding.filter((item) => item.projects.length === 0) ?? []
   const failures = data?.failedTasks ? failed.data ?? [] : []
@@ -26,7 +26,7 @@ export default function AdminDashboard() {
         </>
       )}
     >
-      <Messages error={error} />
+      <Messages error={error || failed.error} onRetry={() => { reload(); failed.reload() }} />
       {data ? (
         <>
           <Stats items={[

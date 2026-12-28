@@ -6,16 +6,23 @@ namespace DeveloperOnboarding.Shared;
 public static class InputRules
 {
     private static readonly Regex HttpsRepository = new(
-        @"^https://[A-Za-z0-9][A-Za-z0-9.-]*(:\d{1,5})?(/[A-Za-z0-9_.~-]+)+/?$", RegexOptions.Compiled);
+        @"^https://[A-Za-z0-9][A-Za-z0-9.-]*(:\d{1,5})?(/[A-Za-z0-9_.~-]+)+/?\z", RegexOptions.Compiled);
 
     private static readonly Regex SshRepository = new(
-        @"^git@[A-Za-z0-9][A-Za-z0-9.-]*:[A-Za-z0-9_~][A-Za-z0-9_.~-]*(/[A-Za-z0-9_.~-]+)*$", RegexOptions.Compiled);
+        @"^git@[A-Za-z0-9][A-Za-z0-9.-]*:[A-Za-z0-9_~][A-Za-z0-9_.~-]*(/[A-Za-z0-9_.~-]+)*\z", RegexOptions.Compiled);
 
-    private static readonly Regex BranchName = new(@"^[A-Za-z0-9_][A-Za-z0-9_./-]{0,99}$", RegexOptions.Compiled);
+    private static readonly Regex BranchName = new(@"^[A-Za-z0-9_][A-Za-z0-9_./-]{0,99}\z", RegexOptions.Compiled);
 
+    private static readonly Regex SubfolderSegment = new(@"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,59}\z", RegexOptions.Compiled);
+
+    private static readonly Regex ReservedWindowsName = new(@"^(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])\z",
+        RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+    public const int MaxFolderNameLength = 60;
     public const int MaxEnvironmentVariables = 100;
     public const int MaxEnvironmentNameLength = 100;
     public const int MaxEnvironmentValueLength = 2000;
+    public const int MaxSubfolderLength = 200;
 
     private static readonly Regex EnvironmentName = new(@"^[A-Za-z_][A-Za-z0-9_]*\z", RegexOptions.Compiled);
 
@@ -32,10 +39,67 @@ public static class InputRules
         && !url.Contains("..", StringComparison.Ordinal)
         && (HttpsRepository.IsMatch(url) || SshRepository.IsMatch(url));
 
+    /// <summary>Identifies a repository regardless of a trailing slash, a ".git" suffix or the transport used.</summary>
+    public static string RepositoryIdentity(string url)
+    {
+        var value = url.Trim();
+        if (value.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+        {
+            value = value["https://".Length..];
+        }
+        else if (value.StartsWith("git@", StringComparison.OrdinalIgnoreCase))
+        {
+            value = value["git@".Length..];
+            var colon = value.IndexOf(':');
+            if (colon >= 0)
+            {
+                value = $"{value[..colon]}/{value[(colon + 1)..]}";
+            }
+        }
+
+        value = value.TrimEnd('/');
+        if (value.EndsWith(".git", StringComparison.OrdinalIgnoreCase))
+        {
+            value = value[..^4];
+        }
+
+        var slash = value.IndexOf('/');
+        if (slash < 0)
+        {
+            return value.ToLowerInvariant();
+        }
+
+        var host = value[..slash].ToLowerInvariant();
+        return host is "github.com" or "gitlab.com" or "bitbucket.org" ? value.ToLowerInvariant() : host + value[slash..];
+    }
+
     public static bool IsValidBranch(string? branch) =>
         !string.IsNullOrWhiteSpace(branch)
         && !branch.Contains("..", StringComparison.Ordinal)
+        && !branch.Contains("//", StringComparison.Ordinal)
+        && !branch.EndsWith('/')
+        && !branch.EndsWith('.')
+        && !branch.EndsWith(".lock", StringComparison.Ordinal)
         && BranchName.IsMatch(branch);
+
+    /// <summary>A relative folder inside a repository, such as "src/web". Empty means the repository root.</summary>
+    public static bool IsValidSubfolder(string? subfolder)
+    {
+        if (string.IsNullOrEmpty(subfolder))
+        {
+            return true;
+        }
+
+        return subfolder.Length <= MaxSubfolderLength
+            && subfolder.Split('/').All(segment => SubfolderSegment.IsMatch(segment)
+                && !segment.EndsWith('.')
+                && !IsReservedWindowsName(segment.Split('.')[0]));
+    }
+
+    public static string NormalizeSubfolder(string? subfolder) =>
+        (subfolder ?? string.Empty).Trim().Replace('\\', '/').Trim('/');
+
+    public static bool IsReservedWindowsName(string name) => ReservedWindowsName.IsMatch(name);
 
     /// <summary>Turns a display name into a single safe folder segment.</summary>
     public static string ToFolderName(string? name)
@@ -46,6 +110,18 @@ public static class InputRules
             return "project";
         }
 
-        return cleaned.Length > 60 ? cleaned[..60] : cleaned;
+        if (IsReservedWindowsName(cleaned))
+        {
+            return $"{cleaned}-folder";
+        }
+
+        return cleaned.Length > MaxFolderNameLength ? cleaned[..MaxFolderNameLength] : cleaned;
+    }
+
+    /// <summary>Appends a suffix while staying within the folder name limit.</summary>
+    public static string WithFolderSuffix(string folder, string suffix)
+    {
+        var room = MaxFolderNameLength - suffix.Length - 1;
+        return $"{(folder.Length > room ? folder[..room] : folder)}-{suffix}";
     }
 }

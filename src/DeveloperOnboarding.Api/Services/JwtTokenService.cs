@@ -8,6 +8,8 @@ namespace DeveloperOnboarding.Api.Services;
 
 public class JwtTokenService
 {
+    public const string SessionVersionClaim = "sessionVersion";
+
     private readonly IConfiguration _configuration;
 
     public JwtTokenService(IConfiguration configuration)
@@ -30,7 +32,8 @@ public class JwtTokenService
             new(JwtRegisteredClaimNames.Email, user.Email),
             new(ClaimTypes.Role, user.Role.RoleName),
             new(ClaimTypes.NameIdentifier, user.UserId.ToString()),
-            new(ClaimTypes.Email, user.Email)
+            new(ClaimTypes.Email, user.Email),
+            new(SessionVersionClaim, user.SessionVersion.ToString())
         };
 
         if (user.Developer is not null)

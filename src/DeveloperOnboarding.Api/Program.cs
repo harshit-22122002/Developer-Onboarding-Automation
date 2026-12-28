@@ -32,7 +32,9 @@ builder.Services.Configure<ForwardedHeadersOptions>(options =>
         options.KnownProxies.Add(IPAddress.Parse(proxy));
     }
 });
-builder.Services.AddControllers();
+builder.Services.AddControllers()
+    .ConfigureApiBehaviorOptions(options => options.InvalidModelStateResponseFactory = ValidationResponses.Create);
+builder.Services.Configure<OnboardingPolicy>(builder.Configuration.GetSection("Onboarding"));
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
@@ -81,9 +83,11 @@ builder.Services.AddScoped<PlanService>();
 builder.Services.AddScoped<TaskService>();
 builder.Services.AddScoped<AutomationManagementService>();
 builder.Services.AddScoped<OnboardingProgressService>();
+builder.Services.AddScoped<ProjectChangeService>();
 builder.Services.AddScoped<DashboardService>();
 builder.Services.AddScoped<AIService>();
 builder.Services.Configure<GeminiOptions>(builder.Configuration.GetSection("Gemini"));
+builder.Services.AddSingleton<GeminiCircuitBreaker>();
 builder.Services.AddHttpClient<IGenerativeClient, GeminiClient>();
 
 var jwtKey = builder.Configuration["Jwt:Key"];
@@ -125,17 +129,26 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             OnTokenValidated = async context =>
             {
                 var db = context.HttpContext.RequestServices.GetRequiredService<AppDbContext>();
+                // Tokens issued before session versions existed count as version 0.
+                var claim = context.Principal?.FindFirstValue(JwtTokenService.SessionVersionClaim) ?? "0";
                 if (!int.TryParse(context.Principal?.FindFirstValue(ClaimTypes.NameIdentifier), out var userId)
-                    || !await db.Users.AnyAsync(user => user.UserId == userId && user.IsActive))
+                    || !int.TryParse(claim, out var sessionVersion)
+                    || !await db.Users.AnyAsync(user => user.UserId == userId && user.IsActive && user.SessionVersion == sessionVersion))
                 {
-                    context.Fail("The account is not active.");
+                    context.Fail("The session is no longer valid.");
                 }
             },
             OnChallenge = async context =>
             {
                 context.HandleResponse();
                 context.Response.StatusCode = StatusCodes.Status401Unauthorized;
-                await context.Response.WriteAsJsonAsync(new { message = "Authentication is required." });
+                var message = context.AuthenticateFailure switch
+                {
+                    SecurityTokenExpiredException => "Your session has expired. Sign in again.",
+                    not null => "Your session has ended. Sign in again.",
+                    null => "Authentication is required."
+                };
+                await context.Response.WriteAsJsonAsync(new { message });
             },
             OnForbidden = async context =>
             {
@@ -153,6 +166,7 @@ builder.Services.AddAuthorization(options =>
 });
 
 var permitsPerMinute = builder.Configuration.GetValue("RateLimiting:CredentialPermitsPerMinute", 10);
+var analysisPerMinute = builder.Configuration.GetValue("RateLimiting:AnalysisPermitsPerMinute", 30);
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -161,6 +175,9 @@ builder.Services.AddRateLimiter(options =>
     options.AddPolicy(RateLimits.Credentials, context => RateLimitPartition.GetFixedWindowLimiter(
         context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = permitsPerMinute, Window = TimeSpan.FromMinutes(1) }));
+    options.AddPolicy(RateLimits.Analysis, context => RateLimitPartition.GetFixedWindowLimiter(
+        context.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = analysisPerMinute, Window = TimeSpan.FromMinutes(1) }));
 });
 
 var corsOrigins = builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ?? Array.Empty<string>();
@@ -194,8 +211,8 @@ else
 app.UseDefaultFiles();
 app.UseStaticFiles();
 app.UseCors("Frontend");
-app.UseRateLimiter();
 app.UseAuthentication();
+app.UseRateLimiter();
 app.UseAuthorization();
 app.MapControllers();
 // Unknown API paths stay 404 instead of returning the React page.

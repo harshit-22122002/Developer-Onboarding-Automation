@@ -15,9 +15,11 @@ public record DeviceDto(
     DateTime? LastHeartbeat,
     string? AgentVersion,
     bool ScanRequested,
-    DateTime? LastScanAt);
+    DateTime? LastScanAt,
+    bool ScanExpired = false,
+    bool ScanIsStale = false);
 
-public record DisconnectDeviceRequest([Required] int DeviceId);
+public record DisconnectDeviceRequest([Range(1, int.MaxValue, ErrorMessage = "Choose a device.")] int DeviceId);
 
 public record InstalledSoftwareDto(string Key, string Name, string Version, string Status);
 
@@ -34,11 +36,12 @@ public record AnalysisItem(
     string Status,
     string Recommendation);
 
-public record EnvironmentAnalysis(int DeviceId, int ProjectId, int ScanId, string Summary, int ActionsRequired, string Source, List<AnalysisItem> Items);
+public record EnvironmentAnalysis(int DeviceId, int ProjectId, int ScanId, string Summary, int ActionsRequired, string Source, List<AnalysisItem> Items,
+    List<string>? Warnings = null);
 
-public record AnalyzeEnvironmentRequest([Required] int DeviceId, [Required] int ProjectId);
+public record AnalyzeEnvironmentRequest([Range(1, int.MaxValue, ErrorMessage = "Choose a computer.")] int DeviceId, [Range(1, int.MaxValue, ErrorMessage = "Choose a project.")] int ProjectId);
 
-public record AnalyzeErrorRequest([Required] int TaskId);
+public record AnalyzeErrorRequest([Range(1, int.MaxValue, ErrorMessage = "Choose a task.")] int TaskId);
 
 public record ErrorAnalysisDto(int TaskId, string PossibleCause, List<string> SuggestedSteps, string Source);
 
@@ -78,27 +81,31 @@ public record TaskDto(
     int DeveloperId,
     string DeveloperEmail,
     int DeviceId,
-    string MachineName);
+    string MachineName,
+    string? StatusNote = null,
+    bool CanOverwriteLocalValues = false);
 
 public record TaskDetailDto(TaskDto Task, string? RepositoryUrl, List<ApprovalDto> Approvals, List<ExecutionLogDto> Logs);
 
-public record DecisionRequest([StringLength(500)] string? Comment);
+public record DecisionRequest([StringLength(500, ErrorMessage = "Comment can be at most 500 characters.")] string? Comment);
+
+public record RetryRequest(bool OverwriteLocalValues = false);
 
 public class BulkDecisionRequest
 {
-    [Required, MinLength(1), MaxLength(100)]
+    [Required, MinLength(1, ErrorMessage = "Select at least one task."), MaxLength(100, ErrorMessage = "Select at most 100 tasks at once.")]
     public List<int> TaskIds { get; set; } = new();
 
-    [Required, RegularExpression("Approved|Rejected")]
+    [Required, RegularExpression("^(Approved|Rejected)$", ErrorMessage = "Decision must be Approved or Rejected.")]
     public string Decision { get; set; } = string.Empty;
 
-    [StringLength(500)]
+    [StringLength(500, ErrorMessage = "Comment can be at most 500 characters.")]
     public string? Comment { get; set; }
 }
 
 public record BulkDecisionResult(int Updated, List<string> Skipped);
 
-public record GeneratePlanRequest([Required] int DeviceId, [Required] int ProjectId);
+public record GeneratePlanRequest([Range(1, int.MaxValue, ErrorMessage = "Choose a computer.")] int DeviceId, [Range(1, int.MaxValue, ErrorMessage = "Choose a project.")] int ProjectId);
 
 public record PlanDto(
     int PlanId,
@@ -112,7 +119,9 @@ public record PlanDto(
     string Source,
     string Status,
     DateTime CreatedAt,
-    List<TaskDto> Tasks);
+    List<TaskDto> Tasks,
+    string? OutdatedReason = null,
+    List<string>? Warnings = null);
 
 public record ProjectProgressDto(int ProjectId, string Name, int Developers, int CompletedTasks, int TotalTasks);
 
@@ -138,4 +147,5 @@ public record DeveloperDashboardDto(
     int CompletedTasks,
     int FailedTasks,
     int TotalTasks,
-    List<ActivityDto> RecentActivity);
+    List<ActivityDto> RecentActivity,
+    int OutdatedPlans = 0);

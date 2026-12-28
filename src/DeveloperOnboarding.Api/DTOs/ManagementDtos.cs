@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using DeveloperOnboarding.Api.Common;
 
 namespace DeveloperOnboarding.Api.DTOs;
 
@@ -15,48 +16,68 @@ public record DeveloperDto(
     int DeviceCount,
     int CompletedTasks,
     int TotalTasks,
-    List<ProjectRef> Projects);
+    List<ProjectRef> Projects,
+    int Revision = 0,
+    List<string>? Warnings = null);
+
+internal static class FieldMessages
+{
+    public const string EmailRequired = "Enter an email address.";
+    public const string EmailLength = "Email can be at most 256 characters.";
+    public const string PasswordLength = "Password must be 8 to 100 characters.";
+    public const string FullNameLength = "Full name can be at most 150 characters.";
+    public const string CodePattern = @"^[A-Za-z0-9][A-Za-z0-9_-]*$";
+    public const string CodeInvalid = "Employee code can contain only letters, numbers, hyphens and underscores.";
+    public const string CodeLength = "Employee code can be at most 30 characters.";
+}
 
 public class CreateDeveloperRequest
 {
-    [Required, EmailAddress, StringLength(256)]
+    [Required(ErrorMessage = FieldMessages.EmailRequired), ValidEmail, StringLength(256, ErrorMessage = FieldMessages.EmailLength)]
     public string Email { get; set; } = string.Empty;
 
-    [Required, StringLength(100, MinimumLength = 8)]
+    [Required(ErrorMessage = "Enter a password."), StringLength(100, MinimumLength = 8, ErrorMessage = FieldMessages.PasswordLength)]
     public string Password { get; set; } = string.Empty;
 
-    [StringLength(150)]
+    [SingleLine, StringLength(150, ErrorMessage = FieldMessages.FullNameLength)]
     public string? FullName { get; set; }
 
-    [StringLength(30)]
+    [StringLength(30, ErrorMessage = FieldMessages.CodeLength)]
+    [RegularExpression(FieldMessages.CodePattern, ErrorMessage = FieldMessages.CodeInvalid)]
     public string? EmployeeCode { get; set; }
 
+    [MaxLength(100, ErrorMessage = "Assign at most 100 projects at once.")]
     public List<int> ProjectIds { get; set; } = new();
 }
 
 public class UpdateDeveloperRequest
 {
-    [Required, EmailAddress, StringLength(256)]
+    [Required(ErrorMessage = FieldMessages.EmailRequired), ValidEmail, StringLength(256, ErrorMessage = FieldMessages.EmailLength)]
     public string Email { get; set; } = string.Empty;
 
-    [StringLength(150)]
+    [SingleLine, StringLength(150, ErrorMessage = FieldMessages.FullNameLength)]
     public string? FullName { get; set; }
 
-    [Required, StringLength(30)]
+    [Required(ErrorMessage = "Enter an employee code."), StringLength(30, ErrorMessage = FieldMessages.CodeLength)]
+    [RegularExpression(FieldMessages.CodePattern, ErrorMessage = FieldMessages.CodeInvalid)]
     public string EmployeeCode { get; set; } = string.Empty;
 
     public bool IsActive { get; set; } = true;
 
     /// <summary>Optional. Leave empty to keep the current password.</summary>
-    [StringLength(100, MinimumLength = 8)]
+    [StringLength(100, MinimumLength = 8, ErrorMessage = FieldMessages.PasswordLength)]
     public string? NewPassword { get; set; }
+
+    public int? Revision { get; set; }
 }
 
 public record ProjectDto(int ProjectId, string Name, string Description, string Instructions, int DeveloperCount, int RequirementCount, int RepositoryCount);
 
-public record RepositoryDto(int RepositoryId, int ProjectId, string Name, string Url, string Branch, string DependencyType);
+public record RepositoryDto(int RepositoryId, int ProjectId, string Name, string Url, string Branch, string DependencyType,
+    string WorkingFolder = "", int Revision = 0);
 
-public record RequirementDto(int RequirementId, int ProjectId, string Category, string SoftwareKey, string SoftwareName, string RequiredVersion, string VersionRule, string ApprovedSource);
+public record RequirementDto(int RequirementId, int ProjectId, string Category, string SoftwareKey, string SoftwareName, string RequiredVersion, string VersionRule, string ApprovedSource,
+    int Revision = 0, List<string>? Warnings = null);
 
 public record ProjectDetailDto(
     int ProjectId,
@@ -66,47 +87,65 @@ public record ProjectDetailDto(
     List<RepositoryDto> Repositories,
     List<RequirementDto> Requirements,
     List<AssignedDeveloperDto> Developers,
-    List<EnvironmentVariableDto> EnvironmentVariables);
+    List<EnvironmentVariableDto> EnvironmentVariables,
+    int Revision = 0,
+    string FolderName = "",
+    List<string>? Warnings = null);
 
 /// <param name="Value">Only returned to administrators.</param>
-public record EnvironmentVariableDto(int EnvironmentVariableId, int ProjectId, string Name, string? Value);
+public record EnvironmentVariableDto(int EnvironmentVariableId, int ProjectId, string Name, string? Value, int Revision = 0);
 
 public class SaveEnvironmentVariableRequest
 {
-    [Required, StringLength(100)]
+    [Required(ErrorMessage = "Enter a variable name."), StringLength(100, ErrorMessage = "Variable name can be at most 100 characters.")]
     public string Name { get; set; } = string.Empty;
 
-    [Required, StringLength(2000)]
+    [Required(ErrorMessage = "Enter a value."), StringLength(2000, ErrorMessage = "Value can be at most 2000 characters.")]
     public string Value { get; set; } = string.Empty;
+
+    public int? Revision { get; set; }
+}
+
+public class ImportEnvironmentVariablesRequest
+{
+    [Required, MinLength(1, ErrorMessage = "Paste at least one NAME=value line."), MaxLength(100, ErrorMessage = "Import at most 100 variables at once.")]
+    public List<SaveEnvironmentVariableRequest> Variables { get; set; } = new();
 }
 
 public record AssignedDeveloperDto(int DeveloperId, string FullName, string Email, string OnboardingStatus, DateTime AssignedOn);
 
 public class SaveProjectRequest
 {
-    [Required, StringLength(150)]
+    [Required(ErrorMessage = "Enter a project name."), SingleLine, StringLength(150, ErrorMessage = "Project name can be at most 150 characters.")]
     public string Name { get; set; } = string.Empty;
 
-    [StringLength(1000)]
+    [StringLength(1000, ErrorMessage = "Description can be at most 1000 characters.")]
     public string? Description { get; set; }
 
-    [StringLength(4000)]
+    [StringLength(4000, ErrorMessage = "Instructions can be at most 4000 characters.")]
     public string? Instructions { get; set; }
+
+    public int? Revision { get; set; }
 }
 
 public class SaveRepositoryRequest
 {
-    [Required, StringLength(100)]
+    [Required(ErrorMessage = "Enter a repository name."), SingleLine, StringLength(100, ErrorMessage = "Repository name can be at most 100 characters.")]
     public string Name { get; set; } = string.Empty;
 
-    [Required, StringLength(500)]
+    [Required(ErrorMessage = "Enter the repository URL."), StringLength(500, ErrorMessage = "Repository URL can be at most 500 characters.")]
     public string Url { get; set; } = string.Empty;
 
-    [StringLength(100)]
+    [StringLength(100, ErrorMessage = "Branch can be at most 100 characters.")]
     public string? Branch { get; set; }
 
     [StringLength(20)]
     public string? DependencyType { get; set; }
+
+    [StringLength(200, ErrorMessage = "Working folder can be at most 200 characters.")]
+    public string? WorkingFolder { get; set; }
+
+    public int? Revision { get; set; }
 }
 
 public class SaveRequirementRequest
@@ -114,15 +153,17 @@ public class SaveRequirementRequest
     [StringLength(20)]
     public string? Category { get; set; }
 
-    [Required, StringLength(50)]
+    [Required(ErrorMessage = "Choose a requirement."), StringLength(50)]
     public string SoftwareKey { get; set; } = string.Empty;
 
-    [StringLength(30)]
+    [StringLength(30, ErrorMessage = "Version can be at most 30 characters.")]
     public string? RequiredVersion { get; set; }
 
     [StringLength(20)]
     public string? VersionRule { get; set; }
 
-    [StringLength(200)]
+    [SingleLine, StringLength(200, ErrorMessage = "Approved source can be at most 200 characters.")]
     public string? ApprovedSource { get; set; }
+
+    public int? Revision { get; set; }
 }

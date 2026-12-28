@@ -8,7 +8,8 @@ public enum AgentScript
     InstallSoftware,
     CloneRepository,
     InstallDependencies,
-    SetSetting
+    SetSetting,
+    CheckEnvFile
 }
 
 public interface IScriptRunner
@@ -23,7 +24,8 @@ public class PowerShellExecutionService : IScriptRunner
         [AgentScript.InstallSoftware] = "Install-Software.ps1",
         [AgentScript.CloneRepository] = "Clone-Repository.ps1",
         [AgentScript.InstallDependencies] = "Install-Dependencies.ps1",
-        [AgentScript.SetSetting] = "Set-Setting.ps1"
+        [AgentScript.SetSetting] = "Set-Setting.ps1",
+        [AgentScript.CheckEnvFile] = "Check-EnvFile.ps1"
     };
 
     private readonly IProcessRunner _runner;

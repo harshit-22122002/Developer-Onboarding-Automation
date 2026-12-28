@@ -5,7 +5,7 @@ namespace DeveloperOnboarding.Agent.Execution;
 /// <summary>Restricts file access to the onboarding workspace folder.</summary>
 public class Workspace
 {
-    private static readonly Regex FolderName = new(@"^[A-Za-z0-9_-]{1,60}$", RegexOptions.Compiled);
+    private static readonly Regex FolderName = new(@"^[A-Za-z0-9_-]{1,60}\z", RegexOptions.Compiled);
     private readonly string _root;
 
     public Workspace(string root)
@@ -13,7 +13,35 @@ public class Workspace
         _root = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar);
     }
 
-    public static bool IsValidFolderName(string? name) => name is not null && FolderName.IsMatch(name);
+    public static bool IsValidFolderName(string? name) =>
+        name is not null && FolderName.IsMatch(name) && !DeveloperOnboarding.Shared.InputRules.IsReservedWindowsName(name);
+
+    /// <summary>A folder inside a cloned repository. Links along the way are refused.</summary>
+    public static string ResolveSubfolder(string repository, string? subfolder)
+    {
+        if (string.IsNullOrEmpty(subfolder))
+        {
+            return repository;
+        }
+
+        if (!DeveloperOnboarding.Shared.InputRules.IsValidSubfolder(subfolder))
+        {
+            throw new InvalidOperationException("Invalid working folder.");
+        }
+
+        var current = repository;
+        foreach (var segment in subfolder.Split('/'))
+        {
+            current = Path.Combine(current, segment);
+            var directory = new DirectoryInfo(current);
+            if (directory.LinkTarget is not null || (directory.Exists && directory.Attributes.HasFlag(FileAttributes.ReparsePoint)))
+            {
+                throw new InvalidOperationException($"{current} is a link and will not be used.");
+            }
+        }
+
+        return current;
+    }
 
     public string Resolve(string? projectFolder, string? repositoryFolder)
     {

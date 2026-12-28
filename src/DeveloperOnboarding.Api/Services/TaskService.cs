@@ -20,6 +20,7 @@ public class TaskService
     private readonly AIService _ai;
     private readonly OnboardingProgressService _progress;
     private readonly AutomationManagementService _automation;
+    private readonly ProjectChangeService _changes;
     private readonly ILogger<TaskService> _logger;
 
     public TaskService(
@@ -32,8 +33,10 @@ public class TaskService
         AIService ai,
         OnboardingProgressService progress,
         AutomationManagementService automation,
+        ProjectChangeService changes,
         ILogger<TaskService> logger)
     {
+        _changes = changes;
         _plans = plans;
         _tasks = tasks;
         _approvals = approvals;
@@ -49,6 +52,7 @@ public class TaskService
     public async Task<List<PlanDto>> GetPlansAsync(bool includeSuperseded)
     {
         var developerId = await _currentUser.DeveloperScopeAsync();
+        await _automation.ExpireApprovalsAsync(developerId);
         var plans = await _plans.Query()
             .Where(item => developerId == null || item.DeveloperId == developerId)
             .Where(item => includeSuperseded || item.Status == AIPlan.Active)
@@ -56,13 +60,32 @@ public class TaskService
             .Take(100)
             .WithDetails()
             .ToListAsync();
-        return plans.Select(TaskMapper.ToDto).ToList();
+
+        var result = new List<PlanDto>();
+        foreach (var plan in plans)
+        {
+            var dto = TaskMapper.ToDto(plan);
+            if (developerId is not null && plan.Status == AIPlan.Active)
+            {
+                dto = dto with { Warnings = await _changes.ConflictsAsync(plan.DeveloperId, plan.ProjectId) };
+            }
+
+            result.Add(dto);
+        }
+
+        return result;
     }
 
     public async Task<List<TaskDto>> GetTasksAsync(string? status)
     {
+        if (status is not null && !TaskStates.All.Contains(status))
+        {
+            throw AppException.Invalid("status", "Unknown task status.");
+        }
+
         var developerId = await _currentUser.DeveloperScopeAsync();
         await _automation.FailDisconnectedAsync(developerId);
+        await _automation.ExpireApprovalsAsync(developerId);
         var plans = await _plans.Query()
             .Where(item => item.Status == AIPlan.Active)
             .Where(item => developerId == null || item.DeveloperId == developerId)
@@ -124,9 +147,24 @@ public class TaskService
         var updated = 0;
         var skipped = new List<string>();
 
+        var selected = new List<(OnboardingTask Task, AIPlan Plan)>();
         foreach (var taskId in request.TaskIds.Distinct())
         {
-            var (task, plan) = await LoadAsync(taskId);
+            selected.Add(await LoadAsync(taskId));
+        }
+
+        // Prerequisites are decided first, so approving them in the same batch restores their dependents.
+        var waiting = selected.Where(item => item.Task.Status is TaskStates.AwaitingApproval or TaskStates.Approved)
+            .Select(item => item.Task.TaskId).ToHashSet();
+        foreach (var (task, plan) in selected.OrderBy(item => item.Plan.PlanId).ThenBy(item => item.Task.Sequence))
+        {
+            if (request.Decision == TaskApproval.Reject && waiting.Contains(task.TaskId)
+                && task.Status == TaskStates.Skipped && task.StatusNote?.StartsWith(DependencySkip, StringComparison.Ordinal) == true)
+            {
+                updated++;
+                continue;
+            }
+
             var problem = await ApplyDecisionAsync(task, plan, developerId, request.Decision, request.Comment);
             if (problem is null)
             {
@@ -144,7 +182,7 @@ public class TaskService
     }
 
     /// <summary>A retry always returns to AwaitingApproval.</summary>
-    public async Task<TaskDto> RetryAsync(int taskId)
+    public async Task<TaskDto> RetryAsync(int taskId, bool overwriteLocalValues = false)
     {
         var developerId = await _currentUser.RequireDeveloperIdAsync();
         var (task, plan) = await LoadAsync(taskId);
@@ -160,6 +198,19 @@ public class TaskService
             throw AppException.Conflict(outdated);
         }
 
+        if (RejectedPrerequisite(task, plan) is { } prerequisite)
+        {
+            throw AppException.Conflict($"Approve \"{prerequisite.Title}\" first. This task depends on it.");
+        }
+
+        if (overwriteLocalValues && !(task.ActionType == TaskActions.WriteEnvFile && task.StatusNote == EnvConflict.Note))
+        {
+            throw AppException.Conflict("There are no local .env values to overwrite for this task.");
+        }
+
+        task.OverwriteLocalValues = overwriteLocalValues;
+        task.ParametersHash = PlanBuilder.HashParameters(task);
+        task.StatusNote = overwriteLocalValues ? "Approving this task replaces the local .env values with the project's values." : null;
         task.Status = TaskStates.AwaitingApproval;
         task.StartedAt = null;
         task.CompletedAt = null;
@@ -176,6 +227,13 @@ public class TaskService
             .OrderByDescending(item => item.LogId)
             .FirstOrDefaultAsync()
             ?? throw AppException.Conflict("This task has no failed execution to analyse.");
+
+        if (log.AnalysisCause is not null && log.AnalysisSource is not null
+            && (log.AnalysisSource != AIService.RulesSource || !_ai.IsConfigured))
+        {
+            var steps = log.AnalysisSteps?.Split('\n', StringSplitOptions.RemoveEmptyEntries).ToList() ?? new List<string>();
+            return new ErrorAnalysisDto(taskId, log.AnalysisCause, steps, log.AnalysisSource);
+        }
 
         var (advice, source) = await _ai.AnalyzeErrorAsync(task.Title, task.ActionType, log.ExitCode, log.ErrorText ?? string.Empty, log.Output);
         log.AnalysisCause = advice.PossibleCause;
@@ -233,7 +291,26 @@ public class TaskService
             return outdated;
         }
 
+        if (decision == TaskApproval.Approve && RejectedPrerequisite(task, plan) is { } prerequisite)
+        {
+            return $"Approve \"{prerequisite.Title}\" first. This task depends on it.";
+        }
+
         task.Status = decision == TaskApproval.Approve ? TaskStates.Approved : TaskStates.Rejected;
+        if (!task.OverwriteLocalValues)
+        {
+            task.StatusNote = null;
+        }
+
+        if (decision == TaskApproval.Reject)
+        {
+            SkipDependents(task, plan);
+        }
+        else
+        {
+            RestoreDependents(task, plan);
+        }
+
         _approvals.Add(new TaskApproval
         {
             TaskId = task.TaskId,
@@ -244,6 +321,50 @@ public class TaskService
         });
         _logger.LogInformation("Task {TaskId} {Decision} by developer {DeveloperId}", task.TaskId, decision, developerId);
         return null;
+    }
+
+    private const string DependencySkip = "Skipped because a required task was rejected: ";
+
+    private static OnboardingTask? RejectedPrerequisite(OnboardingTask task, AIPlan plan)
+    {
+        if (task.ActionType == TaskActions.VerifyEnvironment)
+        {
+            return null;
+        }
+
+        var dependencies = task.Dependencies().ToHashSet();
+        return plan.Tasks.FirstOrDefault(item => dependencies.Contains(item.Sequence) && item.Status == TaskStates.Rejected);
+    }
+
+    private static IEnumerable<OnboardingTask> Dependents(OnboardingTask task, AIPlan plan) =>
+        plan.Tasks.Where(item => item.ActionType != TaskActions.VerifyEnvironment && item.Dependencies().Contains(task.Sequence)).ToList();
+
+    private static void SkipDependents(OnboardingTask task, AIPlan plan)
+    {
+        foreach (var dependent in Dependents(task, plan).Where(item => item.Status is TaskStates.AwaitingApproval or TaskStates.Approved))
+        {
+            dependent.Skip($"{DependencySkip}{task.Title}.");
+            SkipDependents(dependent, plan);
+        }
+    }
+
+    private static void RestoreDependents(OnboardingTask task, AIPlan plan)
+    {
+        foreach (var dependent in Dependents(task, plan).Where(item =>
+            item.Status == TaskStates.Skipped && item.StatusNote?.StartsWith(DependencySkip, StringComparison.Ordinal) == true))
+        {
+            var dependencies = dependent.Dependencies().ToHashSet();
+            var stillBlocked = plan.Tasks.Any(item => dependencies.Contains(item.Sequence)
+                && (item.Status == TaskStates.Rejected || item.StatusNote?.StartsWith(DependencySkip, StringComparison.Ordinal) == true));
+            if (stillBlocked)
+            {
+                continue;
+            }
+
+            dependent.Status = TaskStates.AwaitingApproval;
+            dependent.StatusNote = null;
+            RestoreDependents(dependent, plan);
+        }
     }
 
     private async Task<(OnboardingTask Task, AIPlan Plan)> LoadAsync(int taskId)
