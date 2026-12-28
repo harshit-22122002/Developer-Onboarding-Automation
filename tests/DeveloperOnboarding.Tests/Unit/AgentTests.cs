@@ -370,6 +370,7 @@ public class AgentTests
             Assert.Equal(TaskStates.Completed, (await Executor(scripts, new FakeDetector(), workspace: root).ExecuteAsync(task, default)).Status);
             Assert.Equal(folder, Assert.Single(scripts.Calls).Parameters["Directory"]);
             Assert.Equal(string.Empty, scripts.Calls[0].Parameters["RequiredVersion"]);
+            Assert.Equal(string.Empty, scripts.Calls[0].Parameters["VersionRule"]);
             Assert.NotNull(TaskValidator.Validate(task with { WorkingFolder = "../outside" }));
         }
         finally

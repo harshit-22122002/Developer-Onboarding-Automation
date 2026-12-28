@@ -178,6 +178,11 @@ public class DeveloperService
         var email = NormalizeEmail(request.Email);
         var code = request.EmployeeCode.Trim();
         var revision = Revisions.Next(developer.Revision, request.Revision, "developer");
+        if (email != developer.User.Email && !ValidEmailAttribute.IsValidAddress(email))
+        {
+            throw AppException.Invalid("email", "Enter a valid email address, such as name@company.com.");
+        }
+
         await EnsureEmailIsFreeAsync(email, developer.UserId);
         await EnsureEmployeeCodeIsFreeAsync(code, developerId);
         if (!string.IsNullOrEmpty(request.NewPassword))
