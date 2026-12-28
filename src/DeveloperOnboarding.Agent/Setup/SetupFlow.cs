@@ -5,7 +5,7 @@ namespace DeveloperOnboarding.Agent.Setup;
 /// <summary>The interactive steps of installing and connecting the packaged agent.</summary>
 public static class SetupFlow
 {
-    public static readonly string[] Flags = ["--replace", "--background", "--connect", "--uninstall", "--install"];
+    public static readonly string[] Flags = ["--replace", "--background", "--connect", "--uninstall", "--install", "--server"];
 
     /// <summary>Installs the agent and hands over to the installed copy. Returns the exit code.</summary>
     public static int RunSetup(string serverUrl)
@@ -31,7 +31,7 @@ public static class SetupFlow
         {
             AgentInstaller.Install(Environment.ProcessPath!, serverUrl);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException or InvalidOperationException)
         {
             Console.WriteLine($"The agent could not be installed: {ex.Message}");
             Pause();

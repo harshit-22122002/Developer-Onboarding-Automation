@@ -29,7 +29,7 @@ public static class PlanBuilder
         var installed = scanned.Where(software => !string.IsNullOrEmpty(software.Version)).Select(software => software.Version).ToList();
         var matching = installed.FirstOrDefault(version =>
             VersionRules.IsSatisfied(version, requirement.RequiredVersion, requirement.VersionRule));
-        var current = matching ?? installed.OrderByDescending(VersionRules.Major).FirstOrDefault();
+        var current = matching ?? VersionRules.BestInstalled(installed);
 
         var (status, recommendation) =
             matching is not null ? (SoftwareStatuses.Installed, "No action required")
@@ -171,24 +171,26 @@ public static class PlanBuilder
     /// <summary>Identity and SSH key are optional help, so cloning does not wait for them.</summary>
     private static void AddGitSetupTasks(List<OnboardingTask> tasks, Project project, GitIdentity? identity, string missingGit)
     {
-        if (identity is null || !NeedsGitIdentity(project)
-            || !InputRules.IsValidGitName(identity.Name) || !InputRules.IsValidGitEmail(identity.Email))
+        if (identity is null || !NeedsGitIdentity(project))
         {
             return;
         }
 
-        tasks.Add(new OnboardingTask
+        if (InputRules.IsValidGitName(identity.Name) && InputRules.IsValidGitEmail(identity.Email))
         {
-            ActionType = TaskActions.SetGitIdentity,
-            GitName = identity.Name,
-            GitEmail = identity.Email,
-            Title = "Set Git name and email",
-            Description = $"Sets your global Git identity to {identity.Name} <{identity.Email}> if none is set. Existing values stay.",
-            Reason = "Commits to private project repositories need an author.",
-            DependsOn = missingGit
-        });
+            tasks.Add(new OnboardingTask
+            {
+                ActionType = TaskActions.SetGitIdentity,
+                GitName = identity.Name,
+                GitEmail = identity.Email,
+                Title = "Set Git name and email",
+                Description = $"Sets your global Git identity to {identity.Name} <{identity.Email}> if none is set. Existing values stay.",
+                Reason = "Commits to private project repositories need an author.",
+                DependsOn = missingGit
+            });
+        }
 
-        if (NeedsSshKey(project))
+        if (NeedsSshKey(project) && InputRules.IsValidGitEmail(identity.Email))
         {
             tasks.Add(new OnboardingTask
             {
@@ -244,19 +246,22 @@ public static class PlanBuilder
         if (DependencyTypes.Find(repository.DependencyType) is { } manager)
         {
             var toolSequences = manager.Tools.SelectMany(tool => FindSequences(tasks, tool));
-            tasks.Add(CreateDependencyTask(repository, manager, string.Join(',', toolSequences.Append(cloneSequence))));
+            tasks.Add(CreateDependencyTask(project, repository, manager, string.Join(',', toolSequences.Append(cloneSequence))));
         }
     }
 
-    private static OnboardingTask CreateDependencyTask(Repository repository, DependencyManager manager, string dependsOn)
+    private static OnboardingTask CreateDependencyTask(Project project, Repository repository, DependencyManager manager, string dependsOn)
     {
         var hasWorkingFolder = repository.WorkingFolder.Length > 0;
         var where = hasWorkingFolder ? $"the {repository.WorkingFolder} folder of the cloned repository" : "the cloned repository";
+        var tool = RequiredTool(project, manager);
         return ForRepository(repository, new OnboardingTask
         {
             ActionType = TaskActions.InstallDependencies,
             WorkingFolder = hasWorkingFolder ? repository.WorkingFolder : null,
             DependencyType = repository.DependencyType,
+            TargetVersion = tool?.RequiredVersion,
+            VersionRule = tool?.VersionRule,
             Title = $"{manager.Title} for {repository.Name}",
             Description = string.Format(manager.Description, where),
             Reason = "Project dependencies are required before the application can build.",
@@ -316,8 +321,7 @@ public static class PlanBuilder
         TaskActions.CheckRepositoryAccess => project.Repositories.Any(repository => repository.IsPrivate && IsSameRepository(task, repository)),
         TaskActions.SetGitIdentity => NeedsGitIdentity(project),
         TaskActions.CreateSshKey => NeedsSshKey(project),
-        TaskActions.InstallDependencies => project.Repositories.Any(repository => IsSameRepository(task, repository)
-            && repository.DependencyType == task.DependencyType && repository.WorkingFolder == (task.WorkingFolder ?? string.Empty)),
+        TaskActions.InstallDependencies => MatchesDependencies(task, project),
         TaskActions.VerifyEnvironment => HasSoftwareRequirement(project),
         _ => true
     };
@@ -328,6 +332,23 @@ public static class PlanBuilder
         return requirements.Any(requirement => requirement.SoftwareKey == task.SoftwareKey
             && requirement.RequiredVersion == task.TargetVersion && requirement.VersionRule == task.VersionRule);
     }
+
+    private static bool MatchesDependencies(OnboardingTask task, Project project)
+    {
+        if (!project.Repositories.Any(repository => IsSameRepository(task, repository)
+            && repository.DependencyType == task.DependencyType && repository.WorkingFolder == (task.WorkingFolder ?? string.Empty)))
+        {
+            return false;
+        }
+
+        var tool = DependencyTypes.Find(task.DependencyType) is { } manager ? RequiredTool(project, manager) : null;
+        return tool is null
+            ? task.TargetVersion is null
+            : tool.RequiredVersion == task.TargetVersion && tool.VersionRule == task.VersionRule;
+    }
+
+    private static ProjectRequirement? RequiredTool(Project project, DependencyManager manager) =>
+        EffectiveRequirements(project).FirstOrDefault(requirement => manager.Tools.Contains(requirement.SoftwareKey));
 
     private static bool MatchesEnvFile(OnboardingTask task, Project project)
     {

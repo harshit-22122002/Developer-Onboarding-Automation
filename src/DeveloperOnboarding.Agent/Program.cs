@@ -26,9 +26,7 @@ var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
 
 if (AgentInstaller.IsSetup(Environment.ProcessPath) || args.Contains("--install"))
 {
-    var serverUrl = builder.Configuration["server"] ?? AgentInstaller.BuiltInServerUrl
-        ?? builder.Configuration["Agent:ServerUrl"] ?? new AgentOptions().ServerUrl;
-    return SetupFlow.RunSetup(serverUrl);
+    return SetupFlow.RunSetup(SetupServerUrl(args, builder.Configuration));
 }
 
 if (background)
@@ -72,21 +70,18 @@ if (!AgentOptions.IsSecureServerUrl(options.ServerUrl))
 
 if (args.Contains("--uninstall"))
 {
-    Console.Write("Remove the Developer Onboarding Agent from this computer? [y/N] ");
-    if (!string.Equals(Console.ReadLine()?.Trim(), "y", StringComparison.OrdinalIgnoreCase))
+    return RunUninstall(store, host.Services.GetRequiredService<ResultReporter>());
+}
+
+var stoppedForConnect = false;
+if (connect)
+{
+    if (!TryStopForConnect())
     {
         return 1;
     }
 
-    store.Delete();
-    host.Services.GetRequiredService<ResultReporter>().Clear();
-    AgentInstaller.Uninstall();
-    return 0;
-}
-
-if (connect)
-{
-    AgentInstaller.StopRunning();
+    stoppedForConnect = true;
 }
 
 // Two copies sharing one device key would run tasks side by side.
@@ -95,6 +90,7 @@ using var instance = new Mutex(initiallyOwned: true, $@"Local\DevOnboardingAgent
 if (!isOnlyInstance)
 {
     logger.LogError("The agent is already running. Stop it first.");
+    RestartIfStopped(stoppedForConnect, store, options);
     return 1;
 }
 
@@ -106,76 +102,11 @@ if (args.Contains("--unpair"))
     return 0;
 }
 
-var credential = store.Load();
-var pairingCode = builder.Configuration["pair"];
-if (connect && pairingCode is null && credential?.ServerUrl == options.ServerUrl)
+var pairingExit = await PairIfNeededAsync(host, builder, logger, options, store, connect, background, args);
+if (pairingExit is not null)
 {
-    Console.Write("This computer is already paired. Enter a new pairing code to pair it again, or press Enter to start the agent: ");
-    pairingCode = Console.ReadLine();
-    if (string.IsNullOrWhiteSpace(pairingCode))
-    {
-        pairingCode = null;
-    }
-}
-
-if (pairingCode is null && (credential is null || credential.ServerUrl != options.ServerUrl))
-{
-    if (background || Console.IsInputRedirected)
-    {
-        logger.LogError("This computer is not paired. Run the agent with --pair CODE.");
-        return 1;
-    }
-
-    Console.Write("Enter the pairing code shown in the dashboard: ");
-    pairingCode = Console.ReadLine();
-}
-
-if (!string.IsNullOrWhiteSpace(pairingCode))
-{
-    try
-    {
-        var registration = host.Services.GetRequiredService<AgentRegistrationService>();
-        try
-        {
-            await registration.PairAsync(pairingCode, CancellationToken.None, args.Contains("--replace"));
-        }
-        catch (BackendException ex) when (ex.StatusCode == System.Net.HttpStatusCode.Conflict)
-        {
-            if (Console.IsInputRedirected)
-            {
-                logger.LogError("{Message} Run the agent again with --pair CODE --replace to replace the old pairing.", ex.Message);
-                return 1;
-            }
-
-            Console.Write($"{ex.Message} Replace the old pairing and skip its open tasks? [y/N] ");
-            if (!string.Equals(Console.ReadLine()?.Trim(), "y", StringComparison.OrdinalIgnoreCase))
-            {
-                logger.LogInformation("Pairing cancelled.");
-                return 1;
-            }
-
-            await registration.PairAsync(pairingCode, CancellationToken.None, replaceExisting: true);
-        }
-        // Results of the previous pairing are dropped only once the new one has worked.
-        host.Services.GetRequiredService<ResultReporter>().Clear();
-        logger.LogInformation("Paired with {Url}", options.ServerUrl);
-    }
-    catch (Exception ex) when (ex is BackendException or HttpRequestException or TaskCanceledException)
-    {
-        logger.LogError("Pairing failed: {Message}", ex.Message);
-        if (connect)
-        {
-            SetupFlow.Pause();
-        }
-
-        return 1;
-    }
-}
-else if (credential is null || credential.ServerUrl != options.ServerUrl)
-{
-    // The stored key belongs to another server and must not be sent to this one.
-    logger.LogError("No pairing code was entered.");
-    return 1;
+    RestartIfStopped(stoppedForConnect, store, options);
+    return pairingExit.Value;
 }
 
 if (connect)
@@ -190,3 +121,153 @@ if (connect)
 
 await host.RunAsync();
 return 0;
+
+static string SetupServerUrl(string[] arguments, IConfiguration configuration)
+{
+    // Setup often runs from Downloads, so a stray appsettings.json there must not choose the server.
+    return CommandLineServer(arguments)
+        ?? AgentInstaller.BuiltInServerUrl
+        ?? configuration["Agent:ServerUrl"]
+        ?? new AgentOptions().ServerUrl;
+}
+
+static string? CommandLineServer(string[] arguments)
+{
+    for (var index = 0; index < arguments.Length; index++)
+    {
+        if (arguments[index] is "--server" or "-server" && index + 1 < arguments.Length)
+        {
+            return arguments[index + 1];
+        }
+
+        if (arguments[index].StartsWith("--server=", StringComparison.OrdinalIgnoreCase))
+        {
+            return arguments[index]["--server=".Length..];
+        }
+    }
+
+    return null;
+}
+
+static int RunUninstall(DeviceCredentialStore store, ResultReporter reporter)
+{
+    Console.Write("Remove the Developer Onboarding Agent from this computer? [y/N] ");
+    if (!string.Equals(Console.ReadLine()?.Trim(), "y", StringComparison.OrdinalIgnoreCase))
+    {
+        return 1;
+    }
+
+    try
+    {
+        store.Delete();
+        reporter.Clear();
+        AgentInstaller.Uninstall();
+        return 0;
+    }
+    catch (InvalidOperationException ex)
+    {
+        Console.WriteLine(ex.Message);
+        return 1;
+    }
+}
+
+static bool TryStopForConnect()
+{
+    try
+    {
+        AgentInstaller.StopRunning();
+        return true;
+    }
+    catch (InvalidOperationException ex)
+    {
+        Console.WriteLine(ex.Message);
+        SetupFlow.Pause();
+        return false;
+    }
+}
+
+static void RestartIfStopped(bool stopped, DeviceCredentialStore store, AgentOptions options)
+{
+    var credential = store.Load();
+    if (stopped && credential is not null && credential.ServerUrl == options.ServerUrl)
+    {
+        AgentInstaller.StartInBackground();
+    }
+}
+
+static async Task<int?> PairIfNeededAsync(IHost host, HostApplicationBuilder builder, ILogger logger, AgentOptions options,
+    DeviceCredentialStore store, bool connect, bool background, string[] arguments)
+{
+    var credential = store.Load();
+    var pairingCode = builder.Configuration["pair"];
+    if (connect && pairingCode is null && credential?.ServerUrl == options.ServerUrl)
+    {
+        Console.Write("This computer is already paired. Enter a new pairing code to pair it again, or press Enter to start the agent: ");
+        pairingCode = Console.ReadLine();
+        if (string.IsNullOrWhiteSpace(pairingCode))
+        {
+            pairingCode = null;
+        }
+    }
+
+    if (pairingCode is null && (credential is null || credential.ServerUrl != options.ServerUrl))
+    {
+        if (background || Console.IsInputRedirected)
+        {
+            logger.LogError("This computer is not paired. Run the agent with --pair CODE.");
+            return 1;
+        }
+
+        Console.Write("Enter the pairing code shown in the dashboard: ");
+        pairingCode = Console.ReadLine();
+    }
+
+    if (!string.IsNullOrWhiteSpace(pairingCode))
+    {
+        try
+        {
+            var registration = host.Services.GetRequiredService<AgentRegistrationService>();
+            try
+            {
+                await registration.PairAsync(pairingCode, CancellationToken.None, arguments.Contains("--replace"));
+            }
+            catch (BackendException ex) when (ex.StatusCode == System.Net.HttpStatusCode.Conflict)
+            {
+                if (Console.IsInputRedirected)
+                {
+                    logger.LogError("{Message} Run the agent again with --pair CODE --replace to replace the old pairing.", ex.Message);
+                    return 1;
+                }
+
+                Console.Write($"{ex.Message} Replace the old pairing and skip its open tasks? [y/N] ");
+                if (!string.Equals(Console.ReadLine()?.Trim(), "y", StringComparison.OrdinalIgnoreCase))
+                {
+                    logger.LogInformation("Pairing cancelled.");
+                    return 1;
+                }
+
+                await registration.PairAsync(pairingCode, CancellationToken.None, replaceExisting: true);
+            }
+
+            host.Services.GetRequiredService<ResultReporter>().Clear();
+            logger.LogInformation("Paired with {Url}", options.ServerUrl);
+        }
+        catch (Exception ex) when (ex is BackendException or HttpRequestException or TaskCanceledException)
+        {
+            logger.LogError("Pairing failed: {Message}", ex.Message);
+            if (connect)
+            {
+                SetupFlow.Pause();
+            }
+
+            return 1;
+        }
+    }
+    else if (credential is null || credential.ServerUrl != options.ServerUrl)
+    {
+        logger.LogError("No pairing code was entered.");
+        return 1;
+    }
+
+    return null;
+}

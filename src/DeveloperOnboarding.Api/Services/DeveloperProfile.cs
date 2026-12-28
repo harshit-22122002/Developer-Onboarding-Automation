@@ -35,11 +35,11 @@ public static class DeveloperProfile
         }
     }
 
-    public static void Apply(Developer developer, DeveloperProfileRequest request, string email)
+    public static void Apply(Developer developer, DeveloperProfileRequest request, string email, bool creating = true)
     {
         if (request.PhoneNumber?.Trim() is { } phone)
         {
-            developer.PhoneNumber = ValidatePhone(phone);
+            developer.PhoneNumber = creating || phone != developer.PhoneNumber ? ValidatePhone(phone) : phone;
         }
 
         if (request.EmploymentType?.Trim() is { } type)
@@ -52,11 +52,11 @@ public static class DeveloperProfile
             developer.StartDate = ParseStartDate(start, developer.StartDate);
         }
 
-        developer.JobTitle = request.JobTitle?.Trim() ?? developer.JobTitle;
-        developer.Department = request.Department?.Trim() ?? developer.Department;
-        developer.Team = request.Team?.Trim() ?? developer.Team;
-        developer.Location = request.Location?.Trim() ?? developer.Location;
-        developer.ManagerName = request.ManagerName?.Trim() ?? developer.ManagerName;
+        developer.JobTitle = AssignText(developer.JobTitle, request.JobTitle, "jobTitle", "Job title", creating, meaningful: true);
+        developer.Department = AssignText(developer.Department, request.Department, "department", "Department", creating, meaningful: true);
+        developer.Team = AssignText(developer.Team, request.Team, "team", "Team", creating, meaningful: true);
+        developer.Location = AssignText(developer.Location, request.Location, "location", "Location", creating, meaningful: true);
+        developer.ManagerName = AssignText(developer.ManagerName, request.ManagerName, "managerName", "Manager name", creating, meaningful: false);
         developer.ManagerEmail = request.ManagerEmail?.Trim().ToLowerInvariant() ?? developer.ManagerEmail;
         if (developer.ManagerEmail == email)
         {
@@ -104,6 +104,30 @@ public static class DeveloperProfile
         }
 
         return date;
+    }
+
+    private static string AssignText(string current, string? requested, string field, string label, bool creating, bool meaningful)
+    {
+        if (requested is null)
+        {
+            return current;
+        }
+
+        var value = requested.Trim();
+        if (value.Length > 0 && (creating || value != current))
+        {
+            if (meaningful && !System.Text.RegularExpressions.Regex.IsMatch(value, @"[\p{L}\p{Nd}]"))
+            {
+                throw AppException.Invalid(field, $"{label} must include at least one letter or number.");
+            }
+
+            if (!meaningful && !new PersonNameAttribute().IsValid(value))
+            {
+                throw AppException.Invalid(field, $"{label} can contain only letters, spaces, apostrophes, hyphens and full stops.");
+            }
+        }
+
+        return value;
     }
 
     private static void Require(string? value, string field, string message)

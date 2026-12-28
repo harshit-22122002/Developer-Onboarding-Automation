@@ -165,6 +165,7 @@ export default function DevelopersPage() {
           others={(all ?? []).filter((item) => editing === 'new' || item.developerId !== editing.developerId)}
           projects={projects.data ?? []}
           canInvite={options.data?.emailLinks ?? false}
+          invitationExpiresIn={options.data?.invitationExpiresIn ?? '7 days'}
           onClose={close}
           onSaved={saved}
           onReload={() => {
@@ -187,6 +188,7 @@ interface DrawerInput {
   others: Developer[]
   projects: Project[]
   canInvite: boolean
+  invitationExpiresIn: string
   onClose: () => void
   onSaved: (message: string, developer: Developer) => void
   onReload: () => void
@@ -194,7 +196,16 @@ interface DrawerInput {
 
 const DEPARTMENTS = ['Engineering', 'Quality Assurance', 'DevOps', 'Data', 'Security', 'Design', 'Product', 'IT']
 
-function DeveloperDrawer({ developer, others, projects, canInvite, onClose, onSaved, onReload }: DrawerInput) {
+function DeveloperDrawer({
+  developer,
+  others,
+  projects,
+  canInvite,
+  invitationExpiresIn,
+  onClose,
+  onSaved,
+  onReload,
+}: DrawerInput) {
   const action = useAction()
   const [form, setForm] = useState(() => createDeveloperForm(developer))
   const [isActive, setIsActive] = useState(developer?.isActive ?? true)
@@ -410,7 +421,9 @@ function DeveloperDrawer({ developer, others, projects, canInvite, onClose, onSa
               </label>
             ) : null}
             {invites ? (
-              <p className="muted small">The invitation link works once and expires in 7 days.</p>
+              <p className="muted small">
+                The invitation link works once and expires in {invitationExpiresIn}.
+              </p>
             ) : (
               <>
                 <TextField

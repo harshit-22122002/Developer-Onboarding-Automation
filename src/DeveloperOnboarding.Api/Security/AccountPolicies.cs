@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using DeveloperOnboarding.Api.Common;
 
 namespace DeveloperOnboarding.Api.Security;
@@ -21,6 +22,14 @@ public static class PasswordPolicy
         {
             throw AppException.Invalid(field, Requirement);
         }
+    }
+
+    /// <summary>A password nobody is told, used until an invited developer chooses their own.</summary>
+    public static string UnusablePassword()
+    {
+        var password = $"Aa1#{Convert.ToHexString(RandomNumberGenerator.GetBytes(16))}";
+        Ensure(password);
+        return password;
     }
 }
 

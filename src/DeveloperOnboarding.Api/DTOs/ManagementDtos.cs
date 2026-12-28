@@ -49,16 +49,16 @@ public abstract class DeveloperProfileRequest
     [SingleLine, StringLength(20, ErrorMessage = "Phone number can be at most 20 characters.")]
     public string? PhoneNumber { get; set; }
 
-    [SingleLine, MeaningfulText, StringLength(100, ErrorMessage = "Job title can be at most 100 characters.")]
+    [SingleLine, StringLength(100, ErrorMessage = "Job title can be at most 100 characters.")]
     public string? JobTitle { get; set; }
 
-    [SingleLine, MeaningfulText, StringLength(100, ErrorMessage = "Department can be at most 100 characters.")]
+    [SingleLine, StringLength(100, ErrorMessage = "Department can be at most 100 characters.")]
     public string? Department { get; set; }
 
-    [SingleLine, MeaningfulText, StringLength(100, ErrorMessage = "Team can be at most 100 characters.")]
+    [SingleLine, StringLength(100, ErrorMessage = "Team can be at most 100 characters.")]
     public string? Team { get; set; }
 
-    [SingleLine, MeaningfulText, StringLength(100, ErrorMessage = "Location can be at most 100 characters.")]
+    [SingleLine, StringLength(100, ErrorMessage = "Location can be at most 100 characters.")]
     public string? Location { get; set; }
 
     [StringLength(20, ErrorMessage = "Choose an employment type.")]
@@ -68,7 +68,7 @@ public abstract class DeveloperProfileRequest
     [StringLength(10, ErrorMessage = "Enter a valid start date.")]
     public string? StartDate { get; set; }
 
-    [SingleLine, PersonName, StringLength(150, ErrorMessage = "Manager name can be at most 150 characters.")]
+    [SingleLine, StringLength(150, ErrorMessage = "Manager name can be at most 150 characters.")]
     public string? ManagerName { get; set; }
 
     [ValidEmail, StringLength(256, ErrorMessage = FieldMessages.EmailLength)]
@@ -115,7 +115,7 @@ public class UpdateDeveloperRequest : DeveloperProfileRequest
     public string Email { get; set; } = string.Empty;
 
     /// <summary>Leave out to keep the current name.</summary>
-    [SingleLine, PersonName, StringLength(150, ErrorMessage = FieldMessages.FullNameLength)]
+    [SingleLine, StringLength(150, ErrorMessage = FieldMessages.FullNameLength)]
     public string? FullName { get; set; }
 
     [Required(ErrorMessage = "Enter an employee code."), StringLength(30, ErrorMessage = FieldMessages.CodeLength)]

@@ -6,7 +6,7 @@ using Microsoft.Extensions.Options;
 
 namespace DeveloperOnboarding.Api.Services.Notifications;
 
-public record DeliveryResult(bool Delivered, bool Preview = false, bool Retryable = true, string? Error = null);
+public record DeliveryResult(bool Delivered, bool Preview = false, bool Retryable = true, string? Error = null, bool Configuration = false);
 
 public interface IEmailSender
 {
@@ -45,12 +45,12 @@ public sealed class MailerClient : IEmailSender
         if (IsConfigured)
         {
             if (_options.MailerToken.Length >= MinTokenLength && Uri.TryCreate(_options.MailerUrl, UriKind.Absolute, out var url)
-                && url.Scheme is "http" or "https")
+                && IsAllowedMailerUrl(url))
             {
-                return true;
+                return await ProbeAsync(url, _options.MailerToken, cancellationToken);
             }
 
-            WarnOnce("Email:MailerUrl must be an http(s) address and Email:MailerToken at least 32 characters. Emails stay queued.");
+            WarnOnce("Email:MailerUrl must be https, or http on loopback, and Email:MailerToken at least 32 characters. Emails stay queued.");
             return false;
         }
 
@@ -81,6 +81,12 @@ public sealed class MailerClient : IEmailSender
             if (response.IsSuccessStatusCode)
             {
                 return new DeliveryResult(true, reply?.Mode == "preview");
+            }
+
+            if (response.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden)
+            {
+                return new DeliveryResult(false, Configuration: true,
+                    Error: reply?.Message ?? $"The mailer answered {(int)response.StatusCode}.");
             }
 
             return new DeliveryResult(false, Retryable: reply?.Retryable ?? true,
@@ -126,6 +132,32 @@ public sealed class MailerClient : IEmailSender
         {
             _logger.LogDebug(exception, "The mailer reply was not JSON");
             return null;
+        }
+    }
+
+    /// <summary>HTTP is allowed only on this computer. A remote mailer must use HTTPS.</summary>
+    public static bool IsAllowedMailerUrl(Uri url) =>
+        url.Scheme == Uri.UriSchemeHttps || (url.Scheme == Uri.UriSchemeHttp && url.IsLoopback);
+
+    private async Task<bool> ProbeAsync(Uri url, string token, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(url.ToString().TrimEnd('/') + "/health"));
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            using var response = await _clients.CreateClient(nameof(MailerClient)).SendAsync(request, cancellationToken);
+            if (response.IsSuccessStatusCode)
+            {
+                return true;
+            }
+
+            WarnOnce($"The mailer health check answered {(int)response.StatusCode}. Emails stay queued.");
+            return false;
+        }
+        catch (Exception exception) when (exception is HttpRequestException || (exception is TaskCanceledException && !cancellationToken.IsCancellationRequested))
+        {
+            WarnOnce("The mailer could not be reached. Emails stay queued.");
+            return false;
         }
     }
 

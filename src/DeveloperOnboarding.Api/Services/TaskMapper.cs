@@ -8,7 +8,8 @@ public static class TaskMapper
 {
     public static TaskDto ToDto(OnboardingTask task, SetupPlan plan) =>
         new(task.TaskId, task.PlanId, task.Sequence, task.ActionType, task.Title, task.Description, task.Reason,
-            task.SoftwareKey, task.CurrentVersion, task.TargetVersion, task.Status,
+            task.SoftwareKey, task.CurrentVersion,
+            task.ActionType == TaskActions.InstallDependencies ? null : task.TargetVersion, task.Status,
             task.IsWaiting() ? TaskDependencies.FindBlockedReason(task, plan.Tasks) : null,
             task.StartedAt, task.CompletedAt,
             plan.ProjectId, plan.Project.Name,

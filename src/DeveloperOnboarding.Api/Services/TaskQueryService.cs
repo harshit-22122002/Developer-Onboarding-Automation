@@ -18,20 +18,23 @@ public class TaskQueryService
     private readonly IRepository<TaskExecutionLog> _logs;
     private readonly CurrentUser _currentUser;
     private readonly ProjectChangeService _changes;
+    private readonly TaskExpiryService _expiry;
 
     public TaskQueryService(IRepository<SetupPlan> plans, IRepository<TaskApproval> approvals, IRepository<TaskExecutionLog> logs,
-        CurrentUser currentUser, ProjectChangeService changes)
+        CurrentUser currentUser, ProjectChangeService changes, TaskExpiryService expiry)
     {
         _plans = plans;
         _approvals = approvals;
         _logs = logs;
         _currentUser = currentUser;
         _changes = changes;
+        _expiry = expiry;
     }
 
     public async Task<List<PlanDto>> GetPlansAsync(bool includeSuperseded)
     {
         var developerId = await _currentUser.DeveloperScopeAsync();
+        await _expiry.ExpireApprovalsAsync(developerId);
         var plans = await _plans.Query()
             .Where(plan => developerId == null || plan.DeveloperId == developerId)
             .Where(plan => includeSuperseded || plan.Status == SetupPlan.Active)
@@ -67,6 +70,8 @@ public class TaskQueryService
     {
         EnsureKnownStatus(status);
         var developerId = await _currentUser.DeveloperScopeAsync();
+        await _expiry.FailDisconnectedAsync(developerId);
+        await _expiry.ExpireApprovalsAsync(developerId);
         var plans = await _plans.Query()
             .Where(plan => plan.Status == SetupPlan.Active)
             .Where(plan => developerId == null || plan.DeveloperId == developerId)

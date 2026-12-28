@@ -21,18 +21,16 @@ import {
 import { useEditor, useEditorForm } from './section'
 import type { EditorProps, SectionProps } from './section'
 
-const DEPENDENCIES: Record<string, { label: string; file: string }> = {
-  None: { label: 'None', file: '' },
-  Npm: { label: 'npm install', file: 'package.json' },
-  DotNet: { label: 'dotnet restore', file: 'the .NET solution or project' },
-  Python: { label: 'Python (pip in .venv)', file: 'requirements.txt or pyproject.toml' },
-  Yarn: { label: 'yarn install', file: 'package.json' },
-  Pnpm: { label: 'pnpm install', file: 'package.json' },
-  Maven: { label: 'Maven', file: 'pom.xml' },
-  Gradle: { label: 'Gradle', file: 'build.gradle' },
-}
+const dependencyManagers = (catalog: Catalog) => [
+  { type: 'None', label: 'None', file: '' },
+  ...(catalog.dependencyManagers ?? []),
+]
 
-const dependencyLabel = (type: string) => DEPENDENCIES[type]?.label ?? type
+const dependencyLabel = (catalog: Catalog, type: string) =>
+  dependencyManagers(catalog).find((item) => item.type === type)?.label ?? type
+
+const dependencyFile = (catalog: Catalog, type: string) =>
+  dependencyManagers(catalog).find((item) => item.type === type)?.file || 'the dependency file'
 
 export function Repositories({
   items,
@@ -77,7 +75,7 @@ export function Repositories({
                 {item.isPrivate ? <span className="chip">Private</span> : null}
                 {item.dependencyType === 'None' ? null : (
                   <span className="chip">
-                    {dependencyLabel(item.dependencyType)}
+                    {dependencyLabel(catalog, item.dependencyType)}
                     {item.workingFolder ? ` in ${item.workingFolder}` : ''}
                   </span>
                 )}
@@ -235,9 +233,9 @@ function RepositoryDrawer({
         </p>
       </div>
       <SelectField label="Install dependencies" binding={validation.field('dependencyType')}>
-        {catalog.dependencyTypes.map((type) => (
-          <option key={type} value={type}>
-            {dependencyLabel(type)}
+        {dependencyManagers(catalog).map((item) => (
+          <option key={item.type} value={item.type}>
+            {item.label}
           </option>
         ))}
       </SelectField>
@@ -250,7 +248,7 @@ function RepositoryDrawer({
           placeholder="src/web"
           autoComplete="off"
           spellCheck={false}
-          hint={`Folder inside the repository that holds ${DEPENDENCIES[form.dependencyType]?.file ?? 'the dependency file'}. Leave empty for the root.`}
+          hint={`Folder inside the repository that holds ${dependencyFile(catalog, form.dependencyType)}. Leave empty for the root.`}
         />
       ) : null}
     </Drawer>

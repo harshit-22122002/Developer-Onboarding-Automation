@@ -31,6 +31,7 @@ public static class AgentInstaller
 
     public static void Install(string source, string serverUrl)
     {
+        EnsureIdle();
         StopRunning();
         Directory.CreateDirectory(InstallFolder);
         File.Copy(source, InstalledExe, overwrite: true);
@@ -60,6 +61,7 @@ public static class AgentInstaller
 
     public static void Uninstall()
     {
+        EnsureIdle();
         StopRunning();
         using (var run = Registry.CurrentUser.OpenSubKey(RunKey, writable: true))
         {
@@ -95,9 +97,18 @@ public static class AgentInstaller
         Process.Start(start)?.Dispose();
     }
 
+    public static void EnsureIdle()
+    {
+        if (AgentBusy.IsTaskRunning())
+        {
+            throw new InvalidOperationException("The agent is running a setup task. Wait for it to finish, then try again.");
+        }
+    }
+
     /// <summary>Stops the installed agent, so it can be updated or paired again.</summary>
     public static void StopRunning()
     {
+        EnsureIdle();
         foreach (var process in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(InstalledExe)))
         {
             using (process)
@@ -107,7 +118,7 @@ public static class AgentInstaller
                     continue;
                 }
 
-                process.Kill(entireProcessTree: true);
+                process.Kill(entireProcessTree: false);
                 process.WaitForExit(10_000);
             }
         }
