@@ -12,6 +12,7 @@ Administrators define projects, repositories and software requirements. A Local 
 | `src/DeveloperOnboarding.Agent` | .NET Worker Service Local Agent with predefined PowerShell scripts |
 | `src/DeveloperOnboarding.Shared` | Agent contracts, approved software catalog, validation rules |
 | `frontend` | React dashboard for administrators and developers |
+| `mailer` | Nodemailer service that delivers notification emails |
 | `tests/DeveloperOnboarding.Tests` | Unit and integration tests |
 | `postman` | Postman collection for the REST API |
 | `diagram` | UML, ER diagram and UI prototype |
@@ -61,6 +62,22 @@ dotnet user-secrets set "Gemini:ApiKey" "<your key>" --project src/DeveloperOnbo
 
 The model is set by `Gemini:Model` (default `gemini-3.5-flash-lite`). A busy or rate-limited model is tried three times within `Gemini:TimeoutSeconds` (30). After three failed requests Gemini is paused for two minutes. Without a key, or when a response fails validation, rule-based summaries and error advice are used and the screen shows `Source: Rules`.
 
+## Email notifications
+
+Install the mailer once with `npm install` in the `mailer` folder. In Development the API starts it automatically. Without SMTP settings, emails are saved as `.eml` and `.html` files in `mailer/outbox`. To deliver real email, copy `mailer/.env.example` to `mailer/.env`, fill in the SMTP settings, check them with `npm run verify` and restart the API.
+
+| Event | Recipient |
+| --- | --- |
+| Developer account created | Developer, and their manager if one is set |
+| Self-registration | Developer and administrators |
+| Project assigned or removed | Developer |
+| Password changed or reset, email changed, account locked, deactivated or reactivated | Account owner (both addresses for an email change) |
+| Computer connected or disconnected | Developer |
+| Setup plan outdated or task failed | Developer |
+| Onboarding completed | Developer, manager and administrators |
+
+Emails are queued in the database with the change that caused them and retried after temporary failures. They never contain passwords or keys. Administrators can inspect them and retry failed ones on the **Emails** page.
+
 ## Connect the Local Agent
 
 1. Sign in as a developer, open **Computer** and generate a pairing code (single use, 10 minutes).
@@ -108,6 +125,7 @@ dotnet run --project src/DeveloperOnboarding.Agent -- --Agent:DryRun=false
 ```powershell
 dotnet test
 cd frontend; npm run build
+cd ../mailer; npm test
 ```
 
 Integration tests create a temporary LocalDB database and drop it afterwards. Import `postman/DeveloperOnboarding.postman_collection.json` to test the API by hand.
@@ -135,6 +153,9 @@ The API package includes the React app, so one site serves both. Development set
 | `Onboarding__ScanMaxAgeHours`, `Onboarding__ApprovalLifetimeHours` | How long a scan and an unused approval stay valid. Default 24 hours each. |
 | `Onboarding__ScanRequestTimeoutMinutes` | When an unanswered scan request expires. Default 5. |
 | `RateLimiting__AnalysisPermitsPerMinute` | AI requests per user per minute. Default 30. |
+| `Email__AppUrl` | Public dashboard address used for links in emails. |
+| `Email__MailerUrl`, `Email__MailerToken` | Address of the mailer and its shared token (32 characters or more). Run `npm start` in `mailer` with SMTP settings and the same value as `MAILER_TOKEN`. Emails stay queued until these are set. |
+| `Email__Enabled` | Set to `false` to turn notifications off. |
 
 Demo accounts and projects are seeded only in Development. Serve everything over HTTPS, either at the reverse proxy or with a Kestrel certificate. `GET /api/health` returns 503 when the database is unreachable. Set `Agent:ServerUrl` in the agent's `appsettings.json` to the HTTPS address.
 

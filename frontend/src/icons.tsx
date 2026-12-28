@@ -29,6 +29,7 @@ const PATHS = {
   shield: 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z',
   upload: 'M12 16V4M7 9l5-5 5 5M4 20h16',
   menu: 'M4 6h16M4 12h16M4 18h16',
+  mail: 'M3 6h18v12H3zM3 7l9 6 9-6',
 }
 
 export type IconName = keyof typeof PATHS

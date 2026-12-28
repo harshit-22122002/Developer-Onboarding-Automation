@@ -3,6 +3,7 @@ using DeveloperOnboarding.Api.DTOs;
 using DeveloperOnboarding.Api.Entities;
 using DeveloperOnboarding.Api.Repositories;
 using DeveloperOnboarding.Api.Security;
+using DeveloperOnboarding.Api.Services.Notifications;
 using DeveloperOnboarding.Shared;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -22,6 +23,7 @@ public class DeviceService
     private readonly OnboardingPolicy _policy;
     private readonly OnboardingProgressService _progress;
     private readonly ILogger<DeviceService> _logger;
+    private readonly NotificationService _notifications;
 
     public DeviceService(
         IRepository<PairingCode> codes,
@@ -30,8 +32,10 @@ public class DeviceService
         CurrentUser currentUser,
         IOptions<OnboardingPolicy> policy,
         OnboardingProgressService progress,
+        NotificationService notifications,
         ILogger<DeviceService> logger)
     {
+        _notifications = notifications;
         _codes = codes;
         _devices = devices;
         _tasks = tasks;
@@ -110,6 +114,7 @@ public class DeviceService
         }
 
         _devices.Add(device);
+        _notifications.DevicePaired(code.Developer, device, existing.Count > 0);
         await _devices.SaveAsync();
         _logger.LogInformation("Device {DeviceId} ({Machine}) registered for developer {DeveloperId}",
             device.DeviceId, device.MachineName, device.DeveloperId);
@@ -196,6 +201,7 @@ public class DeviceService
         }
 
         await CloseAsync(device, "The computer was disconnected.");
+        await _notifications.DeviceDisconnectedAsync(device, _currentUser.IsAdmin);
         await _devices.SaveAsync();
         await _progress.RefreshAsync(device.DeveloperId);
         _logger.LogInformation("Device {DeviceId} revoked by user {UserId}", deviceId, _currentUser.UserId);

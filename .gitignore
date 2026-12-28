@@ -8,6 +8,7 @@ obj/
 ## Node
 node_modules/
 frontend/dist/
+mailer/outbox/
 
 ## Local
 *.log

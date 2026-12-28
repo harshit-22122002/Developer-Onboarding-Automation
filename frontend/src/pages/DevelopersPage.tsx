@@ -1,10 +1,11 @@
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { TextField, useValidation } from '../forms'
+import { SelectField, TextField, useValidation } from '../forms'
 import { Icon } from '../icons'
 import type { Developer, Project } from '../types'
 import { Badge, Drawer, IconButton, Messages, Page, Panel, PasswordRules, Person, Pills, Table, Warnings, labelOf, send, useAction, useApi } from '../ui'
-import { check, email, employeeCode, maxLength, password, required, singleLine } from '../validation'
+import { EMPLOYMENT_TYPES, check, email, employeeCode, maxLength, password, phone, required, singleLine, startDate } from '../validation'
+import type { Rule } from '../validation'
 
 export default function DevelopersPage() {
   const developers = useApi<Developer[]>('/api/developers')
@@ -62,11 +63,19 @@ export default function DevelopersPage() {
       />
       <Panel flush>
         <Table
-          columns={['Developer', 'Employee code', 'Projects', 'Onboarding', 'Account', '']}
+          columns={['Developer', 'Role', 'Employee code', 'Projects', 'Onboarding', 'Account', '']}
           empty="No developers found."
           rows={shown?.map((item) => (
             <tr key={item.developerId}>
               <td><Person name={item.fullName || item.email} detail={item.fullName ? item.email : undefined} /></td>
+              <td>
+                {item.profile?.jobTitle || item.profile?.department ? (
+                  <>
+                    <div>{item.profile.jobTitle || item.profile.department}</div>
+                    {item.profile.jobTitle && item.profile.department ? <div className="muted small">{item.profile.department}</div> : null}
+                  </>
+                ) : <span className="muted">—</span>}
+              </td>
               <td className="mono">{item.employeeCode}</td>
               <td>
                 {item.projects.length ? (
@@ -106,20 +115,43 @@ interface DrawerInput {
   onReload: () => void
 }
 
+const DEPARTMENTS = ['Engineering', 'Quality Assurance', 'DevOps', 'Data', 'Security', 'Design', 'Product', 'IT']
+
 function DeveloperDrawer({ developer, others, projects, onClose, onSaved, onReload }: DrawerInput) {
   const action = useAction()
+  const profile = developer?.profile
+  // Keys follow the order of the fields on screen, so the first invalid field gets focus.
   const [form, setForm] = useState({
-    fullName: developer?.fullName ?? '', email: developer?.email ?? '', employeeCode: developer?.employeeCode ?? '', password: '', newPassword: '',
+    fullName: developer?.fullName ?? '', email: developer?.email ?? '', phoneNumber: profile?.phoneNumber ?? '',
+    employeeCode: developer?.employeeCode ?? '', jobTitle: profile?.jobTitle ?? '', department: profile?.department ?? '',
+    team: profile?.team ?? '', location: profile?.location ?? '', employmentType: profile?.employmentType ?? (developer ? '' : 'Full-time'),
+    startDate: profile?.startDate ?? '', managerName: profile?.managerName ?? '', managerEmail: profile?.managerEmail ?? '',
+    password: '', newPassword: '',
   })
   const [isActive, setIsActive] = useState(developer?.isActive ?? true)
   const [projectIds, setProjectIds] = useState<number[]>([])
   const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
+  // Older accounts may lack these details, so they are only required for new ones.
+  const needed = (message: string): Rule => (developer ? () => '' : required(message))
+  const text = (value: string, label: string, limit = 100, message?: string) =>
+    check(value, message ? needed(message) : () => '', singleLine(label), maxLength(limit, label))
 
   const validation = useValidation(form, {
-    fullName: check(form.fullName, singleLine('Full name'), maxLength(150, 'Full name')),
+    fullName: text(form.fullName, 'Full name', 150, 'Enter the developer’s full name.'),
     email: check(form.email, email, (value) => (others.some((item) => same(item.email, value)) ? 'Email is already registered.' : '')),
+    phoneNumber: phone(form.phoneNumber),
     employeeCode: check(form.employeeCode, developer ? required('Enter an employee code.') : () => '', employeeCode,
       (value) => (value.trim() && others.some((item) => same(item.employeeCode, value)) ? 'Employee code is already in use.' : '')),
+    jobTitle: text(form.jobTitle, 'Job title', 100, 'Enter a job title.'),
+    department: text(form.department, 'Department', 100, 'Enter a department.'),
+    team: text(form.team, 'Team'),
+    location: text(form.location, 'Location'),
+    employmentType: check(form.employmentType, needed('Choose an employment type.')),
+    startDate: check(form.startDate, needed('Choose a start date.'), form.startDate === profile?.startDate ? () => '' : startDate),
+    managerName: text(form.managerName, 'Manager name', 150),
+    managerEmail: form.managerEmail.trim()
+      ? check(form.managerEmail, email, (value) => (same(value, form.email) ? 'The manager’s email must be different from the developer’s email.' : ''))
+      : '',
     password: developer ? '' : password(form.password),
     newPassword: form.newPassword ? password(form.newPassword) : '',
   }, (field, value) => setForm((previous) => ({ ...previous, [field]: value })), action.fields)
@@ -130,21 +162,24 @@ function DeveloperDrawer({ developer, others, projects, onClose, onSaved, onRelo
 
   async function submit() {
     if (!validation.validate()) return
-    const common = { email: form.email.trim(), fullName: form.fullName.trim() }
+    const { password: temporary, newPassword, employeeCode: code, ...details } = form
+    const common = Object.fromEntries(Object.entries(details).map(([key, value]) => [key, value.trim()]))
     const result = await action.run(() => (developer
       ? send<Developer>(`/api/developers/${developer.developerId}`, 'PUT', {
-        ...common, employeeCode: form.employeeCode.trim(), isActive, newPassword: form.newPassword || null, revision: developer.revision,
+        ...common, employeeCode: code.trim(), isActive, newPassword: newPassword || null, revision: developer.revision,
       })
       : send<Developer>('/api/developers', 'POST', {
-        ...common, employeeCode: form.employeeCode.trim() || null, password: form.password, projectIds,
+        ...common, employeeCode: code.trim() || null, password: temporary, projectIds,
       })))
-    if (result) onSaved(developer ? 'Developer updated.' : 'Developer account created.', result.value)
+    if (result) onSaved(developer ? 'Developer updated.' : 'Developer account created. A welcome email is on its way.', result.value)
   }
 
   const signsOut = developer && (form.newPassword || !same(form.email, developer.email))
+  const editing = Boolean(developer)
 
   return (
     <Drawer
+      wide
       title={developer ? 'Edit developer' : 'Add developer'}
       submitLabel={developer ? 'Save changes' : 'Create developer'}
       action={action}
@@ -153,39 +188,67 @@ function DeveloperDrawer({ developer, others, projects, onClose, onSaved, onRelo
       hideError={validation.showsServerError}
       onReload={developer ? onReload : undefined}
     >
-      <TextField label="Full name" optional counter={150} binding={validation.field('fullName')} autoComplete="off" />
-      <TextField label="Work email" type="email" binding={validation.field('email')} placeholder="name@company.com" autoComplete="off" />
-      <TextField label="Employee code" optional={!developer} counter={30} binding={validation.field('employeeCode')}
-        placeholder={developer ? '' : 'Generated automatically'} hint={developer ? undefined : 'Leave empty to generate one.'} autoComplete="off" />
-      {developer ? (
-        <>
-          <TextField label="New password" optional type="password" binding={validation.field('newPassword')} placeholder="Leave empty to keep" autoComplete="new-password" />
-          {form.newPassword ? <PasswordRules password={form.newPassword} /> : null}
-          <label className="check">
-            <input type="checkbox" checked={isActive} onChange={(event) => setIsActive(event.target.checked)} />
-            Account active
-          </label>
-          {developer.isActive && !isActive ? (
-            <p className="alert warn">Deactivating signs this developer out, disconnects their computers and skips their open tasks.</p>
-          ) : signsOut ? <p className="alert warn">Saving signs this developer out of their current sessions.</p> : null}
-        </>
-      ) : (
-        <>
-          <TextField label="Temporary password" type="password" binding={validation.field('password')} autoComplete="new-password" />
-          <PasswordRules password={form.password} />
-          {projects.length ? (
-            <fieldset>
-              <legend>Assign projects</legend>
-              {projects.map((project) => (
-                <label key={project.projectId} className="check">
-                  <input type="checkbox" checked={projectIds.includes(project.projectId)} onChange={() => toggleProject(project.projectId)} />
-                  {project.name}
-                </label>
-              ))}
-            </fieldset>
-          ) : null}
-        </>
-      )}
+      <fieldset className="form-section">
+        <legend>Personal details</legend>
+        <TextField label="Full name" optional={editing} counter={150} binding={validation.field('fullName')} autoComplete="off" />
+        <TextField label="Work email" type="email" binding={validation.field('email')} placeholder="name@company.com" autoComplete="off" />
+        <TextField label="Phone number" optional type="tel" binding={validation.field('phoneNumber')} placeholder="+91 98765 43210" autoComplete="off" />
+        <TextField label="Employee code" optional={!developer} counter={30} binding={validation.field('employeeCode')}
+          placeholder={developer ? '' : 'Generated automatically'} hint={developer ? undefined : 'Leave empty to generate one.'} autoComplete="off" />
+      </fieldset>
+      <fieldset className="form-section">
+        <legend>Employment</legend>
+        <TextField label="Job title" optional={editing} counter={100} binding={validation.field('jobTitle')} placeholder="Software Engineer" autoComplete="off" />
+        <TextField label="Department" optional={editing} counter={100} binding={validation.field('department')} list="departments" placeholder="Engineering" autoComplete="off" />
+        <datalist id="departments">{DEPARTMENTS.map((item) => <option key={item} value={item} />)}</datalist>
+        <TextField label="Team" optional counter={100} binding={validation.field('team')} placeholder="Payments" autoComplete="off" />
+        <TextField label="Location" optional counter={100} binding={validation.field('location')} placeholder="Office or Remote" autoComplete="off" />
+        <SelectField label="Employment type" optional={editing} binding={validation.field('employmentType')}>
+          {editing ? <option value="">Not set</option> : null}
+          {EMPLOYMENT_TYPES.map((item) => <option key={item} value={item}>{item}</option>)}
+        </SelectField>
+        <TextField label="Start date" optional={editing} type="date" binding={validation.field('startDate')} />
+      </fieldset>
+      <fieldset className="form-section">
+        <legend>Reporting manager</legend>
+        <TextField label="Manager name" optional counter={150} binding={validation.field('managerName')} autoComplete="off" />
+        <TextField label="Manager email" optional type="email" binding={validation.field('managerEmail')} placeholder="manager@company.com"
+          hint="Gets an email when onboarding starts and finishes." autoComplete="off" />
+      </fieldset>
+      <fieldset className="form-section single">
+        <legend>Account access</legend>
+        {developer ? (
+          <>
+            <TextField label="New password" optional type="password" binding={validation.field('newPassword')} placeholder="Leave empty to keep" autoComplete="new-password" />
+            {form.newPassword ? <PasswordRules password={form.newPassword} /> : null}
+            <label className="check">
+              <input type="checkbox" checked={isActive} onChange={(event) => setIsActive(event.target.checked)} />
+              Account active
+            </label>
+            {developer.isActive && !isActive ? (
+              <p className="alert warn">Deactivating signs this developer out, disconnects their computers and skips their open tasks.</p>
+            ) : signsOut ? <p className="alert warn">Saving signs this developer out of their current sessions.</p> : null}
+          </>
+        ) : (
+          <>
+            <TextField label="Temporary password" type="password" binding={validation.field('password')} autoComplete="new-password"
+              hint="Share this password privately. The welcome email never includes it." />
+            <PasswordRules password={form.password} />
+            {projects.length ? (
+              <div className="project-choices" role="group" aria-label="Assign projects">
+                <b>Assign projects</b>
+                {projects.map((project) => (
+                  <label key={project.projectId} className="check">
+                    <input type="checkbox" checked={projectIds.includes(project.projectId)} onChange={() => toggleProject(project.projectId)} />
+                    {project.name}
+                  </label>
+                ))}
+              </div>
+            ) : null}
+          </>
+        )}
+      </fieldset>
     </Drawer>
   )
 }
+

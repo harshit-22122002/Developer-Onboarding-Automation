@@ -108,7 +108,7 @@ public class RequirementService
                     task.Skip("The requirement was replaced.");
                 }
 
-                plan.OutdatedReason = $"A requirement was changed to {requirement.SoftwareName}.";
+                await _changes.MarkOutdatedAsync(plan, $"A requirement was changed to {requirement.SoftwareName}.");
                 continue;
             }
 
@@ -117,7 +117,7 @@ public class RequirementService
                 // No open task covers this tool, so a new plan is needed unless the computer already meets it.
                 if (satisfiedBy is null)
                 {
-                    plan.OutdatedReason = $"{requirement.SoftwareName} now requires {requirement.RequiredVersion} ({requirement.VersionRule}).";
+                    await _changes.MarkOutdatedAsync(plan, $"{requirement.SoftwareName} now requires {requirement.RequiredVersion} ({requirement.VersionRule}).");
                 }
 
                 continue;

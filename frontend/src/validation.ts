@@ -50,6 +50,26 @@ export const employeeCode: Rule = (value) => {
   return /^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(text) ? '' : 'Use only letters, numbers, hyphens and underscores.'
 }
 
+export const EMPLOYMENT_TYPES = ['Full-time', 'Part-time', 'Contract', 'Intern']
+
+export const phone: Rule = (value) => {
+  const text = value.trim()
+  if (!text) return ''
+  const digits = text.replace(/\D/g, '').length
+  return text.length <= 20 && /^\+?[0-9 ()-]+$/.test(text) && digits >= 7 && digits <= 15
+    ? ''
+    : 'Enter a valid phone number with 7 to 15 digits, such as +91 98765 43210.'
+}
+
+export const startDate: Rule = (value) => {
+  if (!value) return ''
+  const date = new Date(`${value}T00:00:00Z`)
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(date.getTime())) return 'Enter a valid start date.'
+  const limit = new Date()
+  limit.setUTCFullYear(limit.getUTCFullYear() + 1)
+  return date.getUTCFullYear() < 1970 || date > limit ? 'Start date must be after 1970 and no more than a year from today.' : ''
+}
+
 const RESERVED = /^(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])$/i
 
 export function folderName(name: string): string {

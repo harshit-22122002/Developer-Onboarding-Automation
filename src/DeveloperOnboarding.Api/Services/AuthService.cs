@@ -3,6 +3,7 @@ using DeveloperOnboarding.Api.DTOs;
 using DeveloperOnboarding.Api.Entities;
 using DeveloperOnboarding.Api.Repositories;
 using DeveloperOnboarding.Api.Security;
+using DeveloperOnboarding.Api.Services.Notifications;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -17,6 +18,7 @@ public class AuthService
     private readonly ILogger<AuthService> _logger;
     private readonly RegistrationPolicy _registration;
     private readonly OnboardingPolicy _policy;
+    private readonly NotificationService _notifications;
     private readonly PasswordHasher<User> _passwordHasher = new();
 
     public AuthService(
@@ -25,8 +27,10 @@ public class AuthService
         JwtTokenService jwtTokenService,
         RegistrationPolicy registration,
         IOptions<OnboardingPolicy> policy,
+        NotificationService notifications,
         ILogger<AuthService> logger)
     {
+        _notifications = notifications;
         _users = users;
         _developerService = developerService;
         _jwtTokenService = jwtTokenService;
@@ -58,6 +62,7 @@ public class AuthService
         user.SessionVersion++;
         user.FailedLoginCount = 0;
         user.LockedUntil = null;
+        _notifications.PasswordChanged(user);
         await _users.SaveAsync();
         _logger.LogInformation("Password changed for user {UserId}", userId);
         return ToAuthResponse(user);
@@ -135,6 +140,7 @@ public class AuthService
         if (locked > 0)
         {
             _logger.LogWarning("Account {UserId} locked after repeated failed attempts", user.UserId);
+            await _notifications.AccountLockedAsync(user, _policy.Lockout);
         }
     }
 

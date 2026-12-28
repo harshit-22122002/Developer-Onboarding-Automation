@@ -2,6 +2,7 @@ using DeveloperOnboarding.Api.Common;
 using DeveloperOnboarding.Api.DTOs;
 using DeveloperOnboarding.Api.Entities;
 using DeveloperOnboarding.Api.Repositories;
+using DeveloperOnboarding.Api.Services.Notifications;
 using DeveloperOnboarding.Shared;
 using Microsoft.EntityFrameworkCore;
 
@@ -20,6 +21,7 @@ public class ProjectService
     private readonly OnboardingProgressService _progress;
     private readonly EnvironmentVariableService _environmentVariables;
     private readonly ProjectChangeService _changes;
+    private readonly NotificationService _notifications;
 
     public ProjectService(
         IRepository<Project> projects,
@@ -31,8 +33,10 @@ public class ProjectService
         CurrentUser currentUser,
         OnboardingProgressService progress,
         EnvironmentVariableService environmentVariables,
-        ProjectChangeService changes)
+        ProjectChangeService changes,
+        NotificationService notifications)
     {
+        _notifications = notifications;
         _changes = changes;
         _progress = progress;
         _environmentVariables = environmentVariables;
@@ -140,6 +144,11 @@ public class ProjectService
     {
         var project = await RequireAccessAsync(projectId);
         var assigned = await _assignments.Query().Where(item => item.ProjectId == projectId).Select(item => item.DeveloperId).ToListAsync();
+        foreach (var developerId in assigned)
+        {
+            await _notifications.ProjectRemovedAsync(developerId, project.Name, archived: true);
+        }
+
         if (!await _plans.Query().AnyAsync(item => item.ProjectId == projectId))
         {
             _projects.Remove(project);
@@ -170,7 +179,7 @@ public class ProjectService
 
     public async Task<List<string>> AssignAsync(int projectId, int developerId)
     {
-        await RequireAccessAsync(projectId);
+        var project = await RequireAccessAsync(projectId);
         if (!await _developers.Query().AnyAsync(item => item.DeveloperId == developerId && item.User.IsActive))
         {
             throw AppException.NotFound("Active developer was not found.");
@@ -182,6 +191,7 @@ public class ProjectService
         }
 
         _assignments.Add(new DeveloperProject { ProjectId = projectId, DeveloperId = developerId });
+        await _notifications.ProjectAssignedAsync(developerId, project);
         await _assignments.SaveAsync();
         await _progress.RefreshAsync(developerId);
         return await _changes.ConflictsAsync(developerId, projectId);
@@ -189,8 +199,10 @@ public class ProjectService
 
     public async Task UnassignAsync(int projectId, int developerId)
     {
-        var link = await _assignments.Query().FirstOrDefaultAsync(item => item.ProjectId == projectId && item.DeveloperId == developerId)
+        var link = await _assignments.Query().Include(item => item.Project)
+                .FirstOrDefaultAsync(item => item.ProjectId == projectId && item.DeveloperId == developerId)
             ?? throw AppException.NotFound("Assignment was not found.");
+        await _notifications.ProjectRemovedAsync(developerId, link.Project.Name);
         _assignments.Remove(link);
 
         var openTasks = await _tasks.Query()

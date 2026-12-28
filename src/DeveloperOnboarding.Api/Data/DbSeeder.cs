@@ -103,7 +103,12 @@ public static class DbSeeder
         {
             User = CreateUser(DemoDeveloperEmail, "Dev#2026", developerRole),
             FullName = "Demo Developer",
-            EmployeeCode = "DEV-2041"
+            EmployeeCode = "DEV-2041",
+            JobTitle = "Software Engineer",
+            Department = "Engineering",
+            Team = "Payments",
+            EmploymentType = "Full-time",
+            StartDate = DateOnly.FromDateTime(DateTime.UtcNow)
         };
 
         var payments = new Project

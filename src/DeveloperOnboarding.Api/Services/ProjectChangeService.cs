@@ -1,5 +1,6 @@
 using DeveloperOnboarding.Api.Entities;
 using DeveloperOnboarding.Api.Repositories;
+using DeveloperOnboarding.Api.Services.Notifications;
 using DeveloperOnboarding.Shared;
 using Microsoft.EntityFrameworkCore;
 
@@ -12,10 +13,12 @@ public class ProjectChangeService
     private readonly IRepository<DeveloperProject> _assignments;
     private readonly IRepository<SoftwareRequirement> _requirements;
     private readonly OnboardingProgressService _progress;
+    private readonly NotificationService _notifications;
 
     public ProjectChangeService(IRepository<AIPlan> plans, IRepository<DeveloperProject> assignments,
-        IRepository<SoftwareRequirement> requirements, OnboardingProgressService progress)
+        IRepository<SoftwareRequirement> requirements, OnboardingProgressService progress, NotificationService notifications)
     {
+        _notifications = notifications;
         _plans = plans;
         _assignments = assignments;
         _requirements = requirements;
@@ -28,7 +31,18 @@ public class ProjectChangeService
         var plans = await _plans.Query().Where(item => item.ProjectId == projectId && item.Status == AIPlan.Active).ToListAsync();
         foreach (var plan in plans)
         {
-            plan.OutdatedReason = reason.Length > 300 ? reason[..300] : reason;
+            await MarkOutdatedAsync(plan, reason);
+        }
+    }
+
+    /// <summary>Tells the developer only when a current plan first becomes outdated.</summary>
+    public async Task MarkOutdatedAsync(AIPlan plan, string reason)
+    {
+        var first = plan.OutdatedReason is null;
+        plan.OutdatedReason = reason.Length > 300 ? reason[..300] : reason;
+        if (first)
+        {
+            await _notifications.PlanOutdatedAsync(plan, plan.OutdatedReason);
         }
     }
 

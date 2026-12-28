@@ -18,7 +18,53 @@ public record DeveloperDto(
     int TotalTasks,
     List<ProjectRef> Projects,
     int Revision = 0,
-    List<string>? Warnings = null);
+    List<string>? Warnings = null,
+    DeveloperProfileDto? Profile = null);
+
+public record DeveloperProfileDto(
+    string PhoneNumber,
+    string JobTitle,
+    string Department,
+    string Team,
+    string Location,
+    string EmploymentType,
+    DateOnly? StartDate,
+    string ManagerName,
+    string ManagerEmail);
+
+/// <summary>Employment details. On update, a field left out (null) keeps its value and an empty string clears it.</summary>
+public abstract class DeveloperProfileRequest
+{
+    public static readonly string[] EmploymentTypes = ["Full-time", "Part-time", "Contract", "Intern"];
+
+    [SingleLine, StringLength(20, ErrorMessage = "Phone number can be at most 20 characters.")]
+    public string? PhoneNumber { get; set; }
+
+    [SingleLine, StringLength(100, ErrorMessage = "Job title can be at most 100 characters.")]
+    public string? JobTitle { get; set; }
+
+    [SingleLine, StringLength(100, ErrorMessage = "Department can be at most 100 characters.")]
+    public string? Department { get; set; }
+
+    [SingleLine, StringLength(100, ErrorMessage = "Team can be at most 100 characters.")]
+    public string? Team { get; set; }
+
+    [SingleLine, StringLength(100, ErrorMessage = "Location can be at most 100 characters.")]
+    public string? Location { get; set; }
+
+    [StringLength(20, ErrorMessage = "Choose an employment type.")]
+    public string? EmploymentType { get; set; }
+
+    /// <summary>A date in yyyy-MM-dd format.</summary>
+    [StringLength(10, ErrorMessage = "Enter a valid start date.")]
+    public string? StartDate { get; set; }
+
+    [SingleLine, StringLength(150, ErrorMessage = "Manager name can be at most 150 characters.")]
+    public string? ManagerName { get; set; }
+
+    [ValidEmail, StringLength(256, ErrorMessage = FieldMessages.EmailLength)]
+    public string? ManagerEmail { get; set; }
+}
 
 internal static class FieldMessages
 {
@@ -31,7 +77,7 @@ internal static class FieldMessages
     public const string CodeLength = "Employee code can be at most 30 characters.";
 }
 
-public class CreateDeveloperRequest
+public class CreateDeveloperRequest : DeveloperProfileRequest
 {
     [Required(ErrorMessage = FieldMessages.EmailRequired), ValidEmail, StringLength(256, ErrorMessage = FieldMessages.EmailLength)]
     public string Email { get; set; } = string.Empty;
@@ -50,7 +96,7 @@ public class CreateDeveloperRequest
     public List<int> ProjectIds { get; set; } = new();
 }
 
-public class UpdateDeveloperRequest
+public class UpdateDeveloperRequest : DeveloperProfileRequest
 {
     [Required(ErrorMessage = FieldMessages.EmailRequired), ValidEmail, StringLength(256, ErrorMessage = FieldMessages.EmailLength)]
     public string Email { get; set; } = string.Empty;

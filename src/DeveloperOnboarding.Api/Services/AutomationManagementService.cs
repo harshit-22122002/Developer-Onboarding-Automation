@@ -2,6 +2,7 @@ using DeveloperOnboarding.Api.Common;
 using DeveloperOnboarding.Api.Entities;
 using DeveloperOnboarding.Api.Repositories;
 using DeveloperOnboarding.Api.Services.AI;
+using DeveloperOnboarding.Api.Services.Notifications;
 using DeveloperOnboarding.Shared;
 using Microsoft.EntityFrameworkCore;
 
@@ -22,6 +23,7 @@ public class AutomationManagementService
     private readonly ILogger<AutomationManagementService> _logger;
     private readonly EnvironmentVariableService _environmentVariables;
     private readonly OnboardingPolicy _policy;
+    private readonly NotificationService _notifications;
 
     public AutomationManagementService(
         IRepository<OnboardingTask> tasks,
@@ -32,8 +34,10 @@ public class AutomationManagementService
         OnboardingProgressService progress,
         ILogger<AutomationManagementService> logger,
         EnvironmentVariableService environmentVariables,
-        Microsoft.Extensions.Options.IOptions<OnboardingPolicy> policy)
+        Microsoft.Extensions.Options.IOptions<OnboardingPolicy> policy,
+        NotificationService notifications)
     {
+        _notifications = notifications;
         _policy = policy.Value;
         _environmentVariables = environmentVariables;
         _tasks = tasks;
@@ -151,6 +155,11 @@ public class AutomationManagementService
             StartedAt = request.StartedAt,
             CompletedAt = request.CompletedAt
         });
+        if (status == TaskStates.Failed)
+        {
+            await _notifications.TaskFailedAsync(task);
+        }
+
         await _logs.SaveAsync();
         await _progress.RefreshAsync(task.Plan.DeveloperId);
         _logger.LogInformation("Task {TaskId} finished as {Status} on device {DeviceId}", taskId, status, deviceId);
@@ -289,6 +298,7 @@ public class AutomationManagementService
                 StartedAt = task.StartedAt ?? DateTime.UtcNow,
                 CompletedAt = DateTime.UtcNow
             });
+            await _notifications.TaskFailedAsync(task);
         }
 
         await _tasks.SaveAsync();

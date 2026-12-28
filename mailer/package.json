@@ -1,0 +1,17 @@
+{
+  "name": "developer-onboarding-mailer",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test",
+    "verify": "node verify.mjs"
+  },
+  "dependencies": {
+    "nodemailer": "^11.4.1"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

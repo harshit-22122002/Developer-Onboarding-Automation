@@ -12,7 +12,7 @@ const NAVIGATION: Record<Role, [group: string, items: NavItem[]][]> = {
   Admin: [
     ['Overview', [['/admin', 'Dashboard', 'home']]],
     ['Manage', [['/admin/projects', 'Projects', 'folder'], ['/admin/developers', 'Developers', 'users'], ['/admin/devices', 'Devices', 'computer']]],
-    ['Activity', [['/admin/tasks', 'Tasks', 'list'], ['/admin/history', 'History', 'clock']]],
+    ['Activity', [['/admin/tasks', 'Tasks', 'list'], ['/admin/history', 'History', 'clock'], ['/admin/emails', 'Emails', 'mail']]],
   ],
   Developer: [
     ['Onboarding', [

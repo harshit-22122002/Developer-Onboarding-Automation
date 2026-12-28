@@ -27,6 +27,7 @@ public class AppDbContext : DbContext
     public DbSet<OnboardingTask> OnboardingTasks => Set<OnboardingTask>();
     public DbSet<TaskApproval> TaskApprovals => Set<TaskApproval>();
     public DbSet<TaskExecutionLog> TaskExecutionLogs => Set<TaskExecutionLog>();
+    public DbSet<EmailNotification> EmailNotifications => Set<EmailNotification>();
 
     /// <summary>SQL Server drops the DateTime kind; every stored timestamp is UTC.</summary>
     private sealed class UtcDateTimeConverter : ValueConverter<DateTime, DateTime>
@@ -65,6 +66,14 @@ public class AppDbContext : DbContext
             entity.Property(item => item.FullName).HasMaxLength(150);
             entity.Property(item => item.EmployeeCode).HasMaxLength(30);
             entity.Property(item => item.OnboardingStatus).HasMaxLength(30);
+            entity.Property(item => item.PhoneNumber).HasMaxLength(20);
+            entity.Property(item => item.JobTitle).HasMaxLength(100);
+            entity.Property(item => item.Department).HasMaxLength(100);
+            entity.Property(item => item.Team).HasMaxLength(100);
+            entity.Property(item => item.Location).HasMaxLength(100);
+            entity.Property(item => item.EmploymentType).HasMaxLength(20);
+            entity.Property(item => item.ManagerName).HasMaxLength(150);
+            entity.Property(item => item.ManagerEmail).HasMaxLength(256);
             entity.Property(item => item.Revision).IsConcurrencyToken();
             entity.HasIndex(item => item.EmployeeCode).IsUnique();
             entity.HasOne(item => item.User).WithOne(user => user.Developer).HasForeignKey<Developer>(item => item.UserId);
@@ -204,6 +213,17 @@ public class AppDbContext : DbContext
             entity.Property(item => item.Result).HasMaxLength(20);
             entity.HasOne(item => item.Task).WithMany(task => task.ExecutionLogs).HasForeignKey(item => item.TaskId);
             entity.HasOne(item => item.Device).WithMany().HasForeignKey(item => item.DeviceId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        model.Entity<EmailNotification>(entity =>
+        {
+            entity.HasKey(item => item.EmailNotificationId);
+            entity.Property(item => item.Kind).HasMaxLength(40);
+            entity.Property(item => item.Recipient).HasMaxLength(256);
+            entity.Property(item => item.Subject).HasMaxLength(200);
+            entity.Property(item => item.Status).HasMaxLength(20);
+            entity.Property(item => item.LastError).HasMaxLength(400);
+            entity.HasIndex(item => new { item.Status, item.NextAttemptAt });
         });
     }
 }

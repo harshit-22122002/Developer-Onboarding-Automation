@@ -1,5 +1,6 @@
 using DeveloperOnboarding.Api.Entities;
 using DeveloperOnboarding.Api.Repositories;
+using DeveloperOnboarding.Api.Services.Notifications;
 using DeveloperOnboarding.Shared;
 using Microsoft.EntityFrameworkCore;
 
@@ -13,8 +14,11 @@ public class OnboardingProgressService
     private readonly IRepository<Developer> _developers;
     private readonly IRepository<AIPlan> _plans;
 
-    public OnboardingProgressService(IRepository<Developer> developers, IRepository<AIPlan> plans)
+    private readonly NotificationService _notifications;
+
+    public OnboardingProgressService(IRepository<Developer> developers, IRepository<AIPlan> plans, NotificationService notifications)
     {
+        _notifications = notifications;
         _developers = developers;
         _plans = plans;
     }
@@ -38,6 +42,12 @@ public class OnboardingProgressService
 
         var completed = projects.Count > 0 && projects.All(projectId => plans.Any(plan =>
             plan.ProjectId == projectId && plan.OutdatedReason == null && plan.Tasks.All(task => task.Status == TaskStates.Completed)));
+
+        if (completed && developer.OnboardingStatus != Developer.Completed)
+        {
+            await _notifications.OnboardingCompletedAsync(developer,
+                developer.DeveloperProjects.Where(item => !item.Project.IsArchived).Select(item => item.Project.Name).Order());
+        }
 
         developer.OnboardingStatus = completed
             ? Developer.Completed

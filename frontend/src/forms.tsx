@@ -124,7 +124,7 @@ export function TextField({ label, binding, hint, optional, counter, type = 'tex
           <button type="button" className="reveal" aria-label={visible ? `Hide ${label.toLowerCase()}` : `Show ${label.toLowerCase()}`} onClick={() => { setVisible(!visible); input.current?.focus() }}>
             <Icon name={visible ? 'eyeOff' : 'eye'} small />
           </button>
-        ) : binding.valid ? <span className="valid-mark" aria-hidden="true"><Icon name="check" small /></span> : null}
+        ) : binding.valid && type !== 'date' ? <span className="valid-mark" aria-hidden="true"><Icon name="check" small /></span> : null}
       </div>
     </FieldShell>
   )

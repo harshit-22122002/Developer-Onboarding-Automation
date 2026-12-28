@@ -9,6 +9,7 @@ using DeveloperOnboarding.Api.Repositories;
 using DeveloperOnboarding.Api.Security;
 using DeveloperOnboarding.Api.Services;
 using DeveloperOnboarding.Api.Services.AI;
+using DeveloperOnboarding.Api.Services.Notifications;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
@@ -89,6 +90,13 @@ builder.Services.AddScoped<AIService>();
 builder.Services.Configure<GeminiOptions>(builder.Configuration.GetSection("Gemini"));
 builder.Services.AddSingleton<GeminiCircuitBreaker>();
 builder.Services.AddHttpClient<IGenerativeClient, GeminiClient>();
+
+builder.Services.Configure<EmailOptions>(builder.Configuration.GetSection("Email"));
+builder.Services.AddScoped<NotificationService>();
+builder.Services.AddScoped<EmailDispatcher>();
+builder.Services.AddHttpClient(nameof(MailerClient), client => client.Timeout = TimeSpan.FromSeconds(45));
+builder.Services.AddSingleton<IEmailSender, MailerClient>();
+builder.Services.AddHostedService<EmailDispatchWorker>();
 
 var jwtKey = builder.Configuration["Jwt:Key"];
 if (string.IsNullOrWhiteSpace(jwtKey) || Encoding.UTF8.GetByteCount(jwtKey) < 32)

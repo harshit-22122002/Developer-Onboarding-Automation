@@ -7,6 +7,7 @@ import AdminDashboard from './pages/AdminDashboard'
 import DeveloperDashboard from './pages/DeveloperDashboard'
 import DevelopersPage from './pages/DevelopersPage'
 import DevicesPage from './pages/DevicesPage'
+import EmailsPage from './pages/EmailsPage'
 import EnvironmentPage from './pages/EnvironmentPage'
 import HistoryPage from './pages/HistoryPage'
 import LoginPage from './pages/LoginPage'
@@ -34,6 +35,7 @@ const ROLE_ROUTES: Record<Role, RouteEntry[]> = {
     ['/admin/tasks', TasksPage],
     ['/admin/tasks/:id', TaskDetailPage],
     ['/admin/history', HistoryPage],
+    ['/admin/emails', EmailsPage],
     ['/admin/account', AccountPage],
   ],
   Developer: [

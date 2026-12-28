@@ -1,8 +1,11 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
 using DeveloperOnboarding.Api.Common;
 using DeveloperOnboarding.Api.DTOs;
 using DeveloperOnboarding.Api.Entities;
 using DeveloperOnboarding.Api.Repositories;
 using DeveloperOnboarding.Api.Security;
+using DeveloperOnboarding.Api.Services.Notifications;
 using DeveloperOnboarding.Shared;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -17,6 +20,8 @@ public class DeveloperService
     private readonly IRepository<Project> _projects;
     private readonly IRepository<Device> _devices;
     private readonly IRepository<OnboardingTask> _tasks;
+    private static readonly Regex PhonePattern = new(@"^\+?[0-9 ()-]+$", RegexOptions.Compiled);
+    private readonly NotificationService _notifications;
     private readonly ProjectChangeService _changes;
     private readonly ILogger<DeveloperService> _logger;
     private readonly PasswordHasher<User> _passwordHasher = new();
@@ -29,9 +34,11 @@ public class DeveloperService
         IRepository<Device> devices,
         IRepository<OnboardingTask> tasks,
         ProjectChangeService changes,
+        NotificationService notifications,
         ILogger<DeveloperService> logger)
     {
         _changes = changes;
+        _notifications = notifications;
         _developers = developers;
         _users = users;
         _roles = roles;
@@ -49,7 +56,8 @@ public class DeveloperService
 
     /// <summary>Creates the login and developer profile. Used by self-registration and by admins.</summary>
     public async Task<User> CreateAccountAsync(
-        string email, string password, string? fullName, string? employeeCode, IReadOnlyCollection<int>? projectIds = null)
+        string email, string password, string? fullName, string? employeeCode, IReadOnlyCollection<int>? projectIds = null,
+        DeveloperProfileRequest? profile = null)
     {
         PasswordPolicy.Ensure(password);
         var normalized = email.Trim().ToLowerInvariant();
@@ -71,8 +79,14 @@ public class DeveloperService
                 .ToList()
         };
 
-        // One save keeps the login, the developer profile and the project assignments together.
+        if (profile is not null)
+        {
+            ApplyProfile(user.Developer, profile, normalized);
+        }
+
+        // One save keeps the login, the developer profile, the project assignments and the welcome email together.
         _users.Add(user);
+        await _notifications.DeveloperCreatedAsync(user, projectIds ?? Array.Empty<int>(), selfRegistered: profile is null);
         await _users.SaveAsync();
         _logger.LogInformation("Developer account {DeveloperId} created", user.Developer.DeveloperId);
         return user;
@@ -111,7 +125,7 @@ public class DeveloperService
             throw AppException.Invalid("projectIds", "One or more projects do not exist.");
         }
 
-        var user = await CreateAccountAsync(request.Email, request.Password, request.FullName, request.EmployeeCode, projectIds);
+        var user = await CreateAccountAsync(request.Email, request.Password, request.FullName, request.EmployeeCode, projectIds, request);
         return await GetAsync(user.Developer!.DeveloperId) with { Warnings = await _changes.ConflictsAsync(projectIds) };
     }
 
@@ -138,11 +152,15 @@ public class DeveloperService
         }
 
         var deactivating = developer.User.IsActive && !request.IsActive;
+        var reactivating = !developer.User.IsActive && request.IsActive;
+        var previousEmail = developer.User.Email;
+        var previousManager = developer.ManagerEmail;
         if (developer.User.Email != email || deactivating || !string.IsNullOrEmpty(request.NewPassword))
         {
             developer.User.SessionVersion++;
         }
 
+        ApplyProfile(developer, request, email);
         developer.User.Email = email;
         developer.FullName = request.FullName?.Trim() ?? string.Empty;
         developer.EmployeeCode = code;
@@ -160,8 +178,88 @@ public class DeveloperService
             await CloseAccessAsync(developerId);
         }
 
+        if (previousEmail != email)
+        {
+            _notifications.EmailChanged(developer, previousEmail, email);
+        }
+
+        if (deactivating || reactivating)
+        {
+            _notifications.AccountStatusChanged(developer.User, developer);
+        }
+
+        if (request.IsActive)
+        {
+            if (!string.IsNullOrEmpty(request.NewPassword))
+            {
+                _notifications.PasswordReset(developer.User, developer);
+            }
+
+            if (developer.ManagerEmail != previousManager)
+            {
+                _notifications.ManagerAssigned(developer, email);
+            }
+        }
+
         await _developers.SaveAsync();
         return await GetAsync(developerId);
+    }
+
+    private static void ApplyProfile(Developer developer, DeveloperProfileRequest request, string email)
+    {
+        if (request.PhoneNumber?.Trim() is { } phone)
+        {
+            var digits = phone.Count(char.IsAsciiDigit);
+            if (phone.Length > 0 && (!PhonePattern.IsMatch(phone) || digits is < 7 or > 15))
+            {
+                throw AppException.Invalid("phoneNumber", "Enter a valid phone number with 7 to 15 digits, such as +91 98765 43210.");
+            }
+
+            developer.PhoneNumber = phone;
+        }
+
+        if (request.EmploymentType?.Trim() is { } type)
+        {
+            if (type.Length > 0 && !DeveloperProfileRequest.EmploymentTypes.Contains(type))
+            {
+                throw AppException.Invalid("employmentType", "Choose Full-time, Part-time, Contract or Intern.");
+            }
+
+            developer.EmploymentType = type;
+        }
+
+        if (request.StartDate?.Trim() is { } start)
+        {
+            if (start.Length == 0)
+            {
+                developer.StartDate = null;
+            }
+            else if (!DateOnly.TryParseExact(start, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date))
+            {
+                throw AppException.Invalid("startDate", "Enter a valid start date.");
+            }
+            else
+            {
+                var today = DateOnly.FromDateTime(DateTime.UtcNow);
+                if (date != developer.StartDate && (date.Year < 1970 || date > today.AddYears(1)))
+                {
+                    throw AppException.Invalid("startDate", "Start date must be after 1970 and no more than a year from today.");
+                }
+
+                developer.StartDate = date;
+            }
+        }
+
+        developer.JobTitle = request.JobTitle?.Trim() ?? developer.JobTitle;
+        developer.Department = request.Department?.Trim() ?? developer.Department;
+        developer.Team = request.Team?.Trim() ?? developer.Team;
+        developer.Location = request.Location?.Trim() ?? developer.Location;
+        developer.ManagerName = request.ManagerName?.Trim() ?? developer.ManagerName;
+        developer.ManagerEmail = request.ManagerEmail?.Trim().ToLowerInvariant() ?? developer.ManagerEmail;
+        if (developer.ManagerEmail == email)
+        {
+            throw AppException.Invalid("managerEmail", "The manager's email must be different from the developer's email.");
+        }
     }
 
     /// <summary>Revokes the developer's devices and closes their open tasks.</summary>
@@ -184,7 +282,13 @@ public class DeveloperService
 
         if (hasHistory)
         {
+            var wasActive = developer.User.IsActive;
             developer.User.IsActive = false;
+            if (wasActive)
+            {
+                _notifications.AccountStatusChanged(developer.User, developer);
+            }
+
             developer.User.SessionVersion++;
             developer.Revision++;
             await CloseAccessAsync(developerId);
@@ -217,6 +321,8 @@ public class DeveloperService
                 item.OnboardingStatus,
                 item.User.IsActive,
                 item.Revision,
+                Profile = new DeveloperProfileDto(item.PhoneNumber, item.JobTitle, item.Department, item.Team, item.Location,
+                    item.EmploymentType, item.StartDate, item.ManagerName, item.ManagerEmail),
                 Connected = item.Devices.Count(device => device.RevokedAt == null && device.Connection != null && device.Connection.LastHeartbeat >= cutoff),
                 Devices = item.Devices.Count(device => device.RevokedAt == null),
                 Projects = item.DeveloperProjects
@@ -244,6 +350,7 @@ public class DeveloperService
             counts.TryGetValue(item.DeveloperId, out var count) ? count.Completed : 0,
             count?.Total ?? 0,
             item.Projects,
-            item.Revision)).ToList();
+            item.Revision,
+            Profile: item.Profile)).ToList();
     }
 }

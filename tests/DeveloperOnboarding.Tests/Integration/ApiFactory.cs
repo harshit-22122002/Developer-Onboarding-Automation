@@ -3,6 +3,8 @@ using System.Net.Http.Json;
 using DeveloperOnboarding.Api.Data;
 using DeveloperOnboarding.Api.DTOs;
 using DeveloperOnboarding.Api.Services.AI;
+using DeveloperOnboarding.Api.Entities;
+using DeveloperOnboarding.Api.Services.Notifications;
 using DeveloperOnboarding.Shared;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -22,6 +24,7 @@ public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         $@"Server=(localdb)\MSSQLLocalDB;Database=DOA_Tests_{Guid.NewGuid():N};Trusted_Connection=True;TrustServerCertificate=True";
 
     public FakeGenerativeClient Gemini { get; } = new();
+    public FakeEmailSender Mail { get; } = new();
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -35,7 +38,12 @@ public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("Seed:DemoData", "false");
         builder.UseSetting("RateLimiting:CredentialPermitsPerMinute", "10000");
         builder.UseSetting("RateLimiting:AnalysisPermitsPerMinute", "10000");
-        builder.ConfigureTestServices(services => services.AddSingleton<IGenerativeClient>(Gemini));
+        builder.UseSetting("Email:Dispatch", "false");
+        builder.ConfigureTestServices(services =>
+        {
+            services.AddSingleton<IGenerativeClient>(Gemini);
+            services.AddSingleton<IEmailSender>(Mail);
+        });
     }
 
     public Task InitializeAsync() => Task.CompletedTask;
@@ -66,6 +74,24 @@ public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         client.DefaultRequestHeaders.Add(DeviceHeaders.DeviceId, device.DeviceId.ToString());
         client.DefaultRequestHeaders.Add(DeviceHeaders.DeviceKey, device.DeviceKey);
         return client;
+    }
+}
+
+public class FakeEmailSender : IEmailSender
+{
+    public List<EmailNotification> Delivered { get; } = new();
+    public DeliveryResult Result { get; set; } = new(true);
+
+    public Task<bool> IsAvailableAsync(CancellationToken cancellationToken) => Task.FromResult(true);
+
+    public Task<DeliveryResult> SendAsync(EmailNotification email, CancellationToken cancellationToken)
+    {
+        if (Result.Delivered)
+        {
+            Delivered.Add(email);
+        }
+
+        return Task.FromResult(Result);
     }
 }
 

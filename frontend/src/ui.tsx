@@ -304,7 +304,7 @@ export function Stats({ items }: { items: [label: string, value: ReactNode, icon
 const TONES: Record<string, Tone> = {
   Completed: 'good', Installed: 'good', Connected: 'good', Active: 'good', Approved: 'info', Running: 'info', InProgress: 'info',
   AwaitingApproval: 'warn', Pending: 'warn', Outdated: 'warn', Unknown: 'warn', Skipped: 'neutral', Disconnected: 'neutral', Inactive: 'neutral',
-  Failed: 'bad', Rejected: 'bad', Missing: 'bad', Revoked: 'bad',
+  Failed: 'bad', Rejected: 'bad', Missing: 'bad', Revoked: 'bad', Sent: 'good', Previewed: 'info',
 }
 
 const LABELS: Record<string, string> = {
@@ -416,11 +416,14 @@ interface DrawerProps {
   /** Hides the banner when the error is shown beside its field. */
   hideError?: boolean
   onReload?: () => void
+  wide?: boolean
+  /** Shows content only, with a single Close button. */
+  readOnly?: boolean
   children: ReactNode
 }
 
 /** A side panel holding one form. */
-export function Drawer({ title, submitLabel, action, onClose, onSubmit, hideError, onReload, children }: DrawerProps) {
+export function Drawer({ title, submitLabel, action, onClose, onSubmit, hideError, onReload, wide, readOnly, children }: DrawerProps) {
   const titleId = useId()
   const form = useRef<HTMLFormElement>(null)
   const close = useRef(onClose)
@@ -428,7 +431,9 @@ export function Drawer({ title, submitLabel, action, onClose, onSubmit, hideErro
 
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null
-    form.current?.querySelector<HTMLElement>('.drawer-body input:not(:disabled), .drawer-body select:not(:disabled), .drawer-body textarea')?.focus()
+    const target = form.current?.querySelector<HTMLElement>('.drawer-body input:not(:disabled), .drawer-body select:not(:disabled), .drawer-body textarea')
+      ?? form.current?.querySelector<HTMLElement>('header button')
+    target?.focus()
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') close.current()
       if (event.key === 'Tab' && form.current) {
@@ -453,7 +458,7 @@ export function Drawer({ title, submitLabel, action, onClose, onSubmit, hideErro
 
   return (
     <div className="overlay" onMouseDown={(event) => { if (event.target === event.currentTarget && !action.busy) onClose() }}>
-      <form ref={form} className="drawer" role="dialog" aria-modal="true" aria-labelledby={titleId} onSubmit={submit} noValidate>
+      <form ref={form} className={wide ? 'drawer wide' : 'drawer'} role="dialog" aria-modal="true" aria-labelledby={titleId} onSubmit={submit} noValidate>
         <header>
           <h2 id={titleId}>{title}</h2>
           <IconButton icon="close" label="Close" onClick={onClose} />
@@ -468,8 +473,8 @@ export function Drawer({ title, submitLabel, action, onClose, onSubmit, hideErro
           {children}
         </div>
         <footer>
-          <button type="button" onClick={onClose}>Cancel</button>
-          <button type="submit" className="primary" disabled={action.busy}>{action.busy ? 'Saving...' : submitLabel}</button>
+          <button type="button" onClick={onClose}>{readOnly ? 'Close' : 'Cancel'}</button>
+          {readOnly ? null : <button type="submit" className="primary" disabled={action.busy}>{action.busy ? 'Saving...' : submitLabel}</button>}
         </footer>
       </form>
     </div>

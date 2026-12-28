@@ -37,6 +37,39 @@ export interface Developer {
   projects: ProjectRef[]
   revision: number
   warnings?: string[] | null
+  profile?: DeveloperProfile | null
+}
+
+export interface DeveloperProfile {
+  phoneNumber: string
+  jobTitle: string
+  department: string
+  team: string
+  location: string
+  employmentType: string
+  startDate: string | null
+  managerName: string
+  managerEmail: string
+}
+
+export interface EmailNotification {
+  emailId: number
+  kind: string
+  recipient: string
+  subject: string
+  status: string
+  attempts: number
+  lastError: string | null
+  createdAt: string
+  sentAt: string | null
+  nextAttemptAt: string | null
+  content: {
+    name: string | null
+    heading: string
+    paragraphs: string[]
+    details: { label: string; value: string }[]
+    action: { label: string; url: string } | null
+  } | null
 }
 
 export interface Project {

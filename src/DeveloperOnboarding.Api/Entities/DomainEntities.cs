@@ -44,6 +44,15 @@ public class Developer
     public string FullName { get; set; } = string.Empty;
     public string EmployeeCode { get; set; } = string.Empty;
     public string OnboardingStatus { get; set; } = Pending;
+    public string PhoneNumber { get; set; } = string.Empty;
+    public string JobTitle { get; set; } = string.Empty;
+    public string Department { get; set; } = string.Empty;
+    public string Team { get; set; } = string.Empty;
+    public string Location { get; set; } = string.Empty;
+    public string EmploymentType { get; set; } = string.Empty;
+    public DateOnly? StartDate { get; set; }
+    public string ManagerName { get; set; } = string.Empty;
+    public string ManagerEmail { get; set; } = string.Empty;
     public int Revision { get; set; }
     public User User { get; set; } = null!;
     public ICollection<DeveloperProject> DeveloperProjects { get; set; } = new List<DeveloperProject>();
@@ -298,4 +307,25 @@ public class TaskExecutionLog
     public string? AnalysisSource { get; set; }
     public OnboardingTask Task { get; set; } = null!;
     public Device Device { get; set; } = null!;
+}
+
+/// <summary>An email queued for the Nodemailer service, or the record of one already handled.</summary>
+public class EmailNotification
+{
+    public const string Pending = "Pending";
+    public const string Sent = "Sent";
+    public const string Previewed = "Previewed";
+    public const string Failed = "Failed";
+
+    public int EmailNotificationId { get; set; }
+    public string Kind { get; set; } = string.Empty;
+    public string Recipient { get; set; } = string.Empty;
+    public string Subject { get; set; } = string.Empty;
+    public string Content { get; set; } = string.Empty;
+    public string Status { get; set; } = Pending;
+    public int Attempts { get; set; }
+    public string? LastError { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public DateTime NextAttemptAt { get; set; } = DateTime.UtcNow;
+    public DateTime? SentAt { get; set; }
 }
