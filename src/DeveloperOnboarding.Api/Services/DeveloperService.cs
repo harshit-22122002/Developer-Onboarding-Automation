@@ -155,22 +155,32 @@ public class DeveloperService
         var previousManager = developer.ManagerEmail;
         var wasActive = developer.User.IsActive;
 
-        DeveloperProfile.Apply(developer, request, email);
-        developer.FullName = request.FullName?.Trim() ?? developer.FullName;
+        DeveloperProfile.Apply(developer, request, email, creating: false);
+        if (request.FullName is not null)
+        {
+            var fullName = request.FullName.Trim();
+            if (fullName != developer.FullName && !new PersonNameAttribute().IsValid(fullName))
+            {
+                throw AppException.Invalid("fullName", "Full name can contain only letters, spaces, apostrophes, hyphens and full stops.");
+            }
+
+            developer.FullName = fullName;
+        }
+
         developer.EmployeeCode = code;
         developer.Revision = revision;
-        UpdateCredentials(developer.User, email, request);
-        await ApplyStatusAsync(developer, request.IsActive);
+        var deactivating = wasActive && !request.IsActive;
+        UpdateCredentials(developer.User, email, request, deactivating);
+        await ApplyStatusAsync(developer, request.IsActive, deactivating);
         NotifyChanges(developer, previousEmail, previousManager, wasActive, request);
 
         await _developers.SaveAsync();
         return await GetAsync(developerId);
     }
 
-    private void UpdateCredentials(User user, string email, UpdateDeveloperRequest request)
+    private void UpdateCredentials(User user, string email, UpdateDeveloperRequest request, bool deactivating)
     {
         var resetsPassword = !string.IsNullOrEmpty(request.NewPassword);
-        var deactivating = user.IsActive && !request.IsActive;
         if (user.Email != email || deactivating || resetsPassword)
         {
             user.SessionVersion++;
@@ -185,9 +195,8 @@ public class DeveloperService
         }
     }
 
-    private async Task ApplyStatusAsync(Developer developer, bool active)
+    private async Task ApplyStatusAsync(Developer developer, bool active, bool deactivating)
     {
-        var deactivating = developer.User.IsActive && !active;
         developer.User.IsActive = active;
         if (deactivating)
         {

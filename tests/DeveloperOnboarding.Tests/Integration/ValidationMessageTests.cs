@@ -5,6 +5,7 @@ using System.Text.Json;
 using DeveloperOnboarding.Api.Common;
 using DeveloperOnboarding.Api.DTOs;
 using DeveloperOnboarding.Shared;
+using Microsoft.EntityFrameworkCore;
 
 namespace DeveloperOnboarding.Tests.Integration;
 
@@ -73,6 +74,48 @@ public class ValidationMessageTests(ApiFactory factory) : IntegrationTest(factor
     }
 
     [Fact]
+    public async Task Unchanged_legacy_developer_details_can_still_be_saved()
+    {
+        var admin = await _factory.SignInAsync(ApiFactory.AdminEmail);
+        var email = $"legacy-{Guid.NewGuid():N}@test.local";
+        var created = (await (await admin.PostAsJsonAsync("/api/developers", ApiFactory.NewDeveloper(email))).Content.ReadFromJsonAsync<DeveloperDto>())!;
+        await DatabaseAsync(async db =>
+        {
+            var developer = await db.Developers.SingleAsync(item => item.DeveloperId == created.DeveloperId);
+            developer.FullName = "Asha Rao (Contractor)";
+            developer.JobTitle = "Engineer, Sr.";
+            developer.PhoneNumber = "ext. 12";
+            await db.SaveChangesAsync();
+        });
+
+        var saved = await admin.PutAsJsonAsync($"/api/developers/{created.DeveloperId}", new
+        {
+            email, created.EmployeeCode, fullName = "Asha Rao (Contractor)", jobTitle = "Engineer, Sr.",
+            phoneNumber = "ext. 12", isActive = false
+        });
+        saved.EnsureSuccessStatusCode();
+        var updated = (await saved.Content.ReadFromJsonAsync<DeveloperDto>())!;
+        Assert.Equal("Asha Rao (Contractor)", updated.FullName);
+        Assert.False(updated.IsActive);
+    }
+
+    [Fact]
+    public void Shared_contact_cases_match_the_api_rules()
+    {
+        var path = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "tests", "contact-cases.json"));
+        var cases = JsonSerializer.Deserialize<JsonElement>(File.ReadAllText(path));
+        foreach (var address in cases.GetProperty("emails").GetProperty("valid").EnumerateArray())
+        {
+            Assert.True(ValidEmailAttribute.IsValidAddress(address.GetString()));
+        }
+
+        foreach (var address in cases.GetProperty("emails").GetProperty("invalid").EnumerateArray())
+        {
+            Assert.False(ValidEmailAttribute.IsValidAddress(address.GetString()));
+        }
+    }
+
+    [Fact]
     public async Task Task_results_need_ordered_times()
     {
         var (world, agent, _, plan) = await PlanAsync();
@@ -83,9 +126,9 @@ public class ValidationMessageTests(ApiFactory factory) : IntegrationTest(factor
 
         await AssertFieldError(await agent.PostAsJsonAsync($"/api/agent/tasks/{taskId}/result",
             new TaskResultRequest("Failed", "", null, 1, null, null, default, now)), HttpStatusCode.BadRequest, "startedAt");
-        await AssertFieldError(await agent.PostAsJsonAsync($"/api/agent/tasks/{taskId}/result",
-            new TaskResultRequest("Failed", "", null, 1, null, null, now, now.AddMinutes(-1))), HttpStatusCode.BadRequest, "completedAt");
-        (await ReportAsync(agent, taskId, "Failed", "")).EnsureSuccessStatusCode();
+        (await agent.PostAsJsonAsync($"/api/agent/tasks/{taskId}/result",
+            new TaskResultRequest("Failed", "", null, 1, null, null, now, now.AddMinutes(-1)))).EnsureSuccessStatusCode();
+        Assert.Equal(TaskStates.Failed, (await TaskAsync(world, taskId)).Status);
     }
 
     private static async Task<string?> MessageAsync(HttpResponseMessage response) =>

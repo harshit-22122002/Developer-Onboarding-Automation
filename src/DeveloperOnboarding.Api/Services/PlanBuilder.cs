@@ -27,7 +27,7 @@ public static class PlanBuilder
         var installed = scanned.Where(software => !string.IsNullOrEmpty(software.Version)).Select(software => software.Version).ToList();
         var matching = installed.FirstOrDefault(version =>
             VersionRules.IsSatisfied(version, requirement.RequiredVersion, requirement.VersionRule));
-        var current = matching ?? installed.OrderByDescending(VersionRules.Major).FirstOrDefault();
+        var current = matching ?? VersionRules.BestInstalled(installed);
 
         var (status, recommendation) =
             matching is not null ? (SoftwareStatuses.Installed, "No action required")

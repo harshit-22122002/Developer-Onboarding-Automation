@@ -311,6 +311,7 @@ export interface ActivityItem {
   message: string
   developerEmail: string | null
   taskId: number | null
+  result: string | null
 }
 
 export interface ProjectProgress {

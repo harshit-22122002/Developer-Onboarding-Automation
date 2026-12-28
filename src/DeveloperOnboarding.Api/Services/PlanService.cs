@@ -52,7 +52,10 @@ public class PlanService
         var developerId = await _currentUser.RequireDeveloperIdAsync();
         var (_, project, scan) = await _inputs.LoadAsync(deviceId, projectId);
         await _expiry.FailDisconnectedAsync(developerId);
-        EnsureScanIsComplete(scan, project);
+        var unknown = PlanBuilder.Analyze(scan, PlanBuilder.EffectiveRequirements(project))
+            .Where(item => item.Status == SoftwareStatuses.Unknown)
+            .Select(item => item.Software)
+            .ToList();
 
         var fingerprint = PlanBuilder.ProjectFingerprint(project);
         var cleanUp = project.EnvironmentVariables.Count == 0 && await HasWrittenEnvFileAsync(deviceId, projectId);
@@ -61,12 +64,15 @@ public class PlanService
         // The AI can take seconds, so the current plan is read only afterwards: the agent may claim a task meanwhile.
         var explanation = await _ai.DescribePlanAsync(project.Name, scan.OperatingSystem, tasks);
         ApplyExplanation(tasks, explanation);
+        var repair = unknown.Select(name =>
+            $"Could not check {name}. Repair the install so the version command runs, then scan again.").ToList();
+        var summary = repair.Count == 0 ? explanation.Summary : $"{explanation.Summary} {string.Join(" ", repair)}";
         var plan = new SetupPlan
         {
             DeveloperId = developerId,
             ProjectId = project.ProjectId,
             ScanId = scan.ScanId,
-            Summary = explanation.Summary,
+            Summary = summary,
             Source = explanation.Source,
             Tasks = tasks
         };
@@ -75,19 +81,9 @@ public class PlanService
         await _progress.RefreshAsync(developerId);
 
         var saved = await _plans.Query().WithDetails().FirstAsync(item => item.PlanId == plan.PlanId);
-        return TaskMapper.ToDto(saved) with { Warnings = await _changes.ConflictsAsync(developerId, projectId) };
-    }
-
-    private static void EnsureScanIsComplete(EnvironmentScan scan, Project project)
-    {
-        var unknown = PlanBuilder.Analyze(scan, PlanBuilder.EffectiveRequirements(project))
-            .Where(item => item.Status == SoftwareStatuses.Unknown)
-            .Select(item => item.Software)
-            .ToList();
-        if (unknown.Count > 0)
-        {
-            throw AppException.Conflict($"The last scan could not check {string.Join(", ", unknown)}. Scan the computer again before generating a plan.");
-        }
+        var warnings = await _changes.ConflictsAsync(developerId, projectId);
+        warnings.AddRange(repair);
+        return TaskMapper.ToDto(saved) with { Warnings = warnings };
     }
 
     private static void ApplyExplanation(List<OnboardingTask> tasks, PlanExplanation explanation)
@@ -107,13 +103,15 @@ public class PlanService
 
     private async Task<bool> HasWrittenEnvFileAsync(int deviceId, int projectId)
     {
-        var last = await _tasks.Query()
+        var completed = await _tasks.Query()
             .Where(task => task.ActionType == TaskActions.WriteEnvFile && task.Status == TaskStates.Completed
                 && task.Plan.ProjectId == projectId && task.Plan.Scan.DeviceId == deviceId)
-            .OrderByDescending(task => task.CompletedAt)
-            .Select(task => new { task.RemoveManagedVariables })
-            .FirstOrDefaultAsync();
-        return last is { RemoveManagedVariables: false };
+            .Select(task => new { task.RepositoryId, task.CompletedAt, task.RemoveManagedVariables })
+            .ToListAsync();
+        return completed
+            .GroupBy(task => task.RepositoryId)
+            .Select(group => group.OrderByDescending(task => task.CompletedAt).First())
+            .Any(task => !task.RemoveManagedVariables);
     }
 
     /// <summary>Saves the plan and supersedes the one it replaces, one request at a time per developer and project.</summary>

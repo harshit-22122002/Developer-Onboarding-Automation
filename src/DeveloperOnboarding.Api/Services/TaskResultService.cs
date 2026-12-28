@@ -40,7 +40,7 @@ public class TaskResultService
     public async Task SubmitResultAsync(int deviceId, int taskId, TaskResultRequest request)
     {
         var task = await LoadRunningTaskAsync(deviceId, taskId);
-        EnsureValidTimes(request);
+        var (startedAt, completedAt) = CorrectTimes(request);
         var (status, error) = await VerifyOutcomeAsync(task, request);
 
         var envConflict = status == TaskStates.Failed && task.ActionType == TaskActions.WriteEnvFile && request.ExitCode == EnvConflict.ExitCode;
@@ -50,7 +50,7 @@ public class TaskResultService
             await RerunVerificationAsync(task);
         }
 
-        _logs.Add(CreateLog(deviceId, taskId, request, status, error));
+        _logs.Add(CreateLog(deviceId, taskId, request, status, error, startedAt, completedAt));
         if (status == TaskStates.Failed)
         {
             await _notifications.TaskFailedAsync(task);
@@ -75,17 +75,17 @@ public class TaskResultService
         return task;
     }
 
-    private static void EnsureValidTimes(TaskResultRequest request)
+    private static (DateTime StartedAt, DateTime CompletedAt) CorrectTimes(TaskResultRequest request)
     {
         if (request.StartedAt == default || request.CompletedAt == default)
         {
             throw AppException.Invalid(request.StartedAt == default ? "startedAt" : "completedAt", "The task result needs a start and an end time.");
         }
 
-        if (request.CompletedAt.ToUniversalTime() < request.StartedAt.ToUniversalTime())
-        {
-            throw AppException.Invalid("completedAt", "The task's end time cannot be before its start time.");
-        }
+        var completedAt = request.CompletedAt.ToUniversalTime() < request.StartedAt.ToUniversalTime()
+            ? request.StartedAt
+            : request.CompletedAt;
+        return (request.StartedAt, completedAt);
     }
 
     private async Task<(string Status, string? Error)> VerifyOutcomeAsync(OnboardingTask task, TaskResultRequest request)
@@ -124,7 +124,8 @@ public class TaskResultService
         return failures.Count == 0 ? null : $"Verification failed: {string.Join(", ", failures)} not satisfied.";
     }
 
-    private static TaskExecutionLog CreateLog(int deviceId, int taskId, TaskResultRequest request, string status, string? error) => new()
+    private static TaskExecutionLog CreateLog(int deviceId, int taskId, TaskResultRequest request, string status, string? error,
+        DateTime startedAt, DateTime completedAt) => new()
     {
         TaskId = taskId,
         DeviceId = deviceId,
@@ -132,8 +133,8 @@ public class TaskResultService
         Output = LogRedactor.Redact(request.Output, MaxOutputLength),
         ErrorText = string.IsNullOrWhiteSpace(error) ? null : LogRedactor.Redact(error, MaxErrorLength),
         ExitCode = request.ExitCode,
-        StartedAt = request.StartedAt,
-        CompletedAt = request.CompletedAt
+        StartedAt = startedAt,
+        CompletedAt = completedAt
     };
 
     /// <summary>A failed verification is run again once a tool it was waiting for has been installed.</summary>

@@ -10,9 +10,12 @@ export function useApi<T>(path: string | null, intervalMs = 0) {
   })
 
   const latest = useRef(0)
+  const inFlight = useRef(false)
 
   const reload = useCallback(async () => {
     if (!path) return
+    if (inFlight.current) return
+    inFlight.current = true
     // Only the newest request may update the screen; an older one can finish after it.
     const request = ++latest.current
     try {
@@ -21,6 +24,8 @@ export function useApi<T>(path: string | null, intervalMs = 0) {
     } catch (err) {
       if (request !== latest.current) return
       setState((previous) => ({ path, data: previous.path === path ? previous.data : null, error: errorMessage(err) }))
+    } finally {
+      inFlight.current = false
     }
   }, [path])
 

@@ -182,6 +182,7 @@ function VariableDrawer({ section, item, items, onClose }: EditorProps<Environme
         label="Value"
         className="mono"
         binding={validation.field('value')}
+        type="password"
         counter={2000}
         spellCheck={false}
         autoComplete="off"
