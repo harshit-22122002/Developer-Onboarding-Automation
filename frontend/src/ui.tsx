@@ -13,9 +13,13 @@ export function useApi<T>(path: string | null, intervalMs = 0) {
   const [state, setState] = useState<{ path: string | null; data: T | null; error: string }>({ path: null, data: null, error: '' })
 
   const latest = useRef(0)
+  const inFlight = useRef(false)
 
   const reload = useCallback(async () => {
     if (!path) return
+    // A poll that starts while the previous request is still running would mark that response stale.
+    if (inFlight.current) return
+    inFlight.current = true
     // Only the newest request may update the screen; an older one can finish after it.
     const request = ++latest.current
     try {
@@ -24,6 +28,8 @@ export function useApi<T>(path: string | null, intervalMs = 0) {
     } catch (err) {
       if (request !== latest.current) return
       setState((previous) => ({ path, data: previous.path === path ? previous.data : null, error: errorMessage(err) }))
+    } finally {
+      inFlight.current = false
     }
   }, [path])
 
@@ -85,7 +91,14 @@ export function useAction() {
     setMessage('')
   }, [])
 
-  return { busy, error, message, fields, status, run, clear }
+  const succeed = useCallback((text: string) => {
+    setError('')
+    setFields({})
+    setStatus(0)
+    setMessage(text)
+  }, [])
+
+  return { busy, error, message, fields, status, run, clear, succeed }
 }
 
 export type Action = ReturnType<typeof useAction>
@@ -363,9 +376,9 @@ function activityLook(item: ActivityItem): [IconName, Tone] {
     case 'Device': return ['computer', '']
     case 'Scan': return ['scan', 'info']
     case 'Plan': return ['spark', '']
-    case 'Approval': return ['shield', item.message.startsWith('Rejected') ? 'bad' : 'info']
+    case 'Approval': return ['shield', item.result === 'Rejected' ? 'bad' : 'info']
     case 'Execution': {
-      const result = item.message.split(':')[0]
+      const result = item.result ?? ''
       return [result === 'Completed' ? 'check' : result === 'Failed' ? 'alert' : 'clock', toneOf(result)]
     }
     default: return ['clock', 'neutral']

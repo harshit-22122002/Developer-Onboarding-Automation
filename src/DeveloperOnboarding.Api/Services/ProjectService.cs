@@ -270,6 +270,7 @@ public class ProjectService
         var repository = await FindRepositoryAsync(repositoryId);
         _repositories.Remove(repository);
         await SkipRepositoryTasksAsync(repositoryId, "The repository was removed.");
+        await _changes.MarkOutdatedAsync(repository.ProjectId, $"Repository {repository.Name} was removed.");
         await _repositories.SaveAsync();
         await _changes.RefreshProgressAsync(repository.ProjectId);
     }
@@ -286,7 +287,12 @@ public class ProjectService
                 && (action == null || item.ActionType == action)
                 && (item.Status == TaskStates.AwaitingApproval || item.Status == TaskStates.Approved))
             .ToListAsync();
-        tasks.ForEach(item => item.Skip(note));
+        foreach (var task in tasks)
+        {
+            task.Skip(note);
+            var planTasks = await _tasks.Query().Where(item => item.PlanId == task.PlanId).ToListAsync();
+            TaskMapper.SkipDependents(task, planTasks);
+        }
     }
 
     private async Task ApplyAsync(Project project, SaveProjectRequest request)

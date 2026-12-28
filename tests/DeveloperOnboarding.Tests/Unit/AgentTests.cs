@@ -186,6 +186,19 @@ public class AgentTests
             Assert.Equal(new[] { "# local", "PORT=3000", "KEEP=yes", "GREETING='hello world'" }, File.ReadAllLines(envPath));
             Assert.DoesNotContain("hello world", result.Output);
             Assert.Contains("/.env", File.ReadAllLines(Path.Combine(repository, ".git", "info", "exclude")));
+
+            var manifest = Path.Combine(root, ".agent", "env-test.bin");
+            EnvFile.Write(repository, [new EnvVariable("TOKEN", "it's C:\\temp")], manifest, overwrite: true);
+            Assert.Contains("TOKEN=\"it's C:\\temp\"", File.ReadAllLines(envPath));
+
+            File.WriteAllLines(envPath, ["KEY=\"line1", "NAME=keep", "line2\"", "PORT=1"]);
+            EnvFile.Write(repository, [new EnvVariable("KEY", "replaced")], manifest, overwrite: true);
+            Assert.Equal(["KEY=replaced", "PORT=1"], File.ReadAllLines(envPath));
+
+            EnvFile.Write(repository, [new EnvVariable("KEEP", "agent")], manifest, overwrite: true);
+            File.WriteAllLines(envPath, ["KEEP=local"]);
+            EnvFile.Write(repository, [], manifest, overwrite: true);
+            Assert.Equal(["KEEP=local"], File.ReadAllLines(envPath));
         }
         finally
         {
@@ -278,6 +291,19 @@ public class AgentTests
             .ExecuteAsync(Task(TaskActions.InstallSoftware, SoftwareCatalog.Git, "1.0", VersionRules.Latest), default);
 
         Assert.Equal("Not enough disk space", result.Error);
+        Assert.Empty(scripts.Calls);
+    }
+
+    [Fact]
+    public async Task An_already_installed_tool_skips_preflight()
+    {
+        var detector = new FakeDetector();
+        detector.Versions.Add("2.50.1");
+        var scripts = new FakeScripts();
+        var result = await Executor(scripts, detector, preflight: new FailingPreflight())
+            .ExecuteAsync(Task(TaskActions.InstallSoftware, SoftwareCatalog.Git, "2.40", VersionRules.Minimum), default);
+
+        Assert.Equal(TaskStates.Completed, result.Status);
         Assert.Empty(scripts.Calls);
     }
 
