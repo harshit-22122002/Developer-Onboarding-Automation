@@ -73,6 +73,11 @@ var dataProtection = builder.Services.AddDataProtection().SetApplicationName("De
 if (builder.Configuration["DataProtection:KeysPath"] is { Length: > 0 } keysPath)
 {
     dataProtection.PersistKeysToFileSystem(new DirectoryInfo(keysPath));
+    // File-system keys are otherwise stored as plain XML. DPAPI ties them to this Windows account.
+    if (OperatingSystem.IsWindows())
+    {
+        dataProtection.ProtectKeysWithDpapi();
+    }
 }
 
 builder.Services.AddScoped<EnvironmentVariableService>();

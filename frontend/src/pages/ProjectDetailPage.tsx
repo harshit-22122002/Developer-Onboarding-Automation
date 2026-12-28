@@ -242,10 +242,12 @@ function EnvironmentVariables({ projectId, items, hasRepositories, busy, mutate 
   const [editingId, setEditingId] = useState<number | null>(null)
   const [form, setForm] = useState(EMPTY_VARIABLE)
   const [showValues, setShowValues] = useState(false)
+  const [showFormValue, setShowFormValue] = useState(false)
 
   function reset() {
     setEditingId(null)
     setForm(EMPTY_VARIABLE)
+    setShowFormValue(false)
   }
 
   async function submit(event: SubmitEvent<HTMLFormElement>) {
@@ -284,14 +286,17 @@ function EnvironmentVariables({ projectId, items, hasRepositories, busy, mutate 
         </label>
         <label className="grow">Value
           <input
+            type={showFormValue ? 'text' : 'password'}
             value={form.value}
             onChange={(event) => setForm({ ...form, value: event.target.value })}
             required
             maxLength={2000}
             spellCheck={false}
+            autoComplete="new-password"
             placeholder="e.g. https://api.example.com"
           />
         </label>
+        <button type="button" onClick={() => setShowFormValue(!showFormValue)}>{showFormValue ? 'Hide value' : 'Show value'}</button>
         <button type="submit" className="primary" disabled={busy}>{editingId ? 'Save' : 'Add'}</button>
         {editingId ? <button type="button" onClick={reset}>Cancel</button> : null}
       </form>
