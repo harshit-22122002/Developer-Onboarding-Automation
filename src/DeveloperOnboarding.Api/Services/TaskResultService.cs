@@ -21,18 +21,20 @@ public class TaskResultService
     private readonly IRepository<TaskExecutionLog> _logs;
     private readonly OnboardingProgressService _progress;
     private readonly NotificationService _notifications;
+    private readonly IUnitOfWork _unitOfWork;
     private readonly OnboardingPolicy _policy;
     private readonly ILogger<TaskResultService> _logger;
 
     public TaskResultService(IRepository<OnboardingTask> tasks, IRepository<ProjectRequirement> requirements,
         IRepository<TaskExecutionLog> logs, OnboardingProgressService progress, NotificationService notifications,
-        IOptions<OnboardingPolicy> policy, ILogger<TaskResultService> logger)
+        IUnitOfWork unitOfWork, IOptions<OnboardingPolicy> policy, ILogger<TaskResultService> logger)
     {
         _tasks = tasks;
         _requirements = requirements;
         _logs = logs;
         _progress = progress;
         _notifications = notifications;
+        _unitOfWork = unitOfWork;
         _policy = policy.Value;
         _logger = logger;
     }
@@ -65,7 +67,7 @@ public class TaskResultService
             await _notifications.TaskFailedAsync(task);
         }
 
-        await _logs.SaveAsync();
+        await _unitOfWork.SaveChangesAsync();
         await _progress.RefreshAsync(task.Plan.DeveloperId);
         _logger.LogInformation("Task {TaskId} finished as {Status} on device {DeviceId}", taskId, status, deviceId);
     }
