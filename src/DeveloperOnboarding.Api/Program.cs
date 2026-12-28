@@ -61,6 +61,7 @@ builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection")));
 
 builder.Services.AddScoped(typeof(IRepository<>), typeof(EfRepository<>));
+builder.Services.AddScoped<IUnitOfWork, EfUnitOfWork>();
 builder.Services.AddScoped<JwtTokenService>();
 builder.Services.AddSingleton<RegistrationPolicy>();
 builder.Services.AddScoped<CurrentUser>();
@@ -72,6 +73,11 @@ var dataProtection = builder.Services.AddDataProtection().SetApplicationName("De
 if (builder.Configuration["DataProtection:KeysPath"] is { Length: > 0 } keysPath)
 {
     dataProtection.PersistKeysToFileSystem(new DirectoryInfo(keysPath));
+    // File-system keys are otherwise stored as plain XML. DPAPI ties them to this Windows account.
+    if (OperatingSystem.IsWindows())
+    {
+        dataProtection.ProtectKeysWithDpapi();
+    }
 }
 
 builder.Services.AddScoped<EnvironmentVariableService>();

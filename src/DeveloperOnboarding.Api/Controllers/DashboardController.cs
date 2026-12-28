@@ -26,5 +26,5 @@ public class DashboardController : ControllerBase
     public async Task<ActionResult<DeveloperDashboardDto>> Developer() => Ok(await _dashboard.GetDeveloperAsync());
 
     [HttpGet("history")]
-    public async Task<ActionResult<List<ActivityDto>>> History() => Ok(await _dashboard.GetHistoryAsync());
+    public async Task<ActionResult<List<ActivityDto>>> History([FromQuery] string? type) => Ok(await _dashboard.GetHistoryAsync(type));
 }

@@ -75,14 +75,14 @@ export default function ProjectDetailPage() {
       <Messages error={action.error || project.error || catalog.error || developers.error} message={action.message} />
       {data && catalog.data ? (
         <>
-          <div className="tabs" role="tablist" aria-label="Project sections">
+          <div className="tabs" aria-label="Project sections">
             {tabs.map(([key, label, count]) => (
-              <button key={key} type="button" role="tab" aria-selected={key === tab} onClick={() => show(key)}>
+              <button key={key} type="button" aria-current={key === tab ? 'page' : undefined} onClick={() => show(key)}>
                 {label}{count ? <em>{count}</em> : null}
               </button>
             ))}
           </div>
-          <div role="tabpanel" className="stack">
+          <div className="stack">
             {tab === 'software' ? <Requirements {...section} items={data.requirements} catalog={catalog.data} /> : null}
             {tab === 'repositories' ? <Repositories {...section} items={data.repositories} catalog={catalog.data} /> : null}
             {tab === 'environment' ? (
@@ -320,7 +320,12 @@ function parseEnvFile(text: string): { name: string; value: string }[] {
     if (!match || !VARIABLE_NAME.test(match[1])) throw new Error(`Line ${index + 1} is not a valid NAME=value entry.`)
     let value = match[2].trim()
     const quote = value[0]
-    if ((quote === '"' || quote === "'") && value.length > 1 && value.endsWith(quote)) value = value.slice(1, -1)
+    if (quote === '"' || quote === "'") {
+      const end = value.indexOf(quote, 1)
+      if (end > 0) value = value.slice(1, end)
+    } else {
+      value = value.replace(/\s+#.*$/, '').trim()
+    }
     if (!value) throw new Error(`Line ${index + 1} has no value for ${match[1]}.`)
     entries.set(match[1], value)
   })
@@ -431,7 +436,7 @@ function EnvironmentVariables({ projectId, action, mutate, items, hasRepositorie
             <span className="hint">Letters, digits and underscores.</span>
           </label>
           <label>Value
-            <input className="mono" value={form.value} onChange={(event) => editor.set({ ...form, value: event.target.value })} required maxLength={2000} spellCheck={false} autoComplete="off" />
+            <input className="mono" type="password" value={form.value} onChange={(event) => editor.set({ ...form, value: event.target.value })} required maxLength={2000} spellCheck={false} autoComplete="new-password" />
           </label>
         </Drawer>
       ) : null}

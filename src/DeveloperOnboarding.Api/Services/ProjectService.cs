@@ -232,7 +232,12 @@ public class ProjectService
             .Where(item => item.RepositoryId == repositoryId
                 && (item.Status == TaskStates.AwaitingApproval || item.Status == TaskStates.Approved))
             .ToListAsync();
-        tasks.ForEach(item => item.Status = TaskStates.Skipped);
+        foreach (var task in tasks)
+        {
+            task.Status = TaskStates.Skipped;
+            var planTasks = await _tasks.Query().Where(item => item.PlanId == task.PlanId).ToListAsync();
+            TaskMapper.SkipDependents(task, planTasks);
+        }
     }
 
     private async Task ApplyAsync(Project project, SaveProjectRequest request)

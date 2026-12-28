@@ -98,39 +98,40 @@ public class DashboardService
             await ActivityAsync(developerId, 10));
     }
 
-    public async Task<List<ActivityDto>> GetHistoryAsync() =>
-        await ActivityAsync(await _currentUser.DeveloperScopeAsync(), 100);
+    public async Task<List<ActivityDto>> GetHistoryAsync(string? type = null) =>
+        await ActivityAsync(await _currentUser.DeveloperScopeAsync(), 100, type);
 
-    private async Task<List<ActivityDto>> ActivityAsync(int? developerId, int take)
+    private async Task<List<ActivityDto>> ActivityAsync(int? developerId, int take, string? type = null)
     {
-        var registrations = await _devices.Query()
+        var include = string.IsNullOrWhiteSpace(type) ? null : type.Trim();
+        var registrations = include is not null && include != "Device" ? [] : await _devices.Query()
             .Where(item => developerId == null || item.DeveloperId == developerId)
             .OrderByDescending(item => item.RegisteredAt).Take(take)
-            .Select(item => new ActivityDto(item.RegisteredAt, "Device", "Registered device " + item.MachineName, item.Developer.User.Email, null))
+            .Select(item => new ActivityDto(item.RegisteredAt, "Device", "Registered device " + item.MachineName, item.Developer.User.Email, null, null))
             .ToListAsync();
 
-        var scans = await _scans.Query()
+        var scans = include is not null && include != "Scan" ? [] : await _scans.Query()
             .Where(item => developerId == null || item.Device.DeveloperId == developerId)
             .OrderByDescending(item => item.ScannedAt).Take(take)
-            .Select(item => new ActivityDto(item.ScannedAt, "Scan", "Environment scan of " + item.MachineName, item.Device.Developer.User.Email, null))
+            .Select(item => new ActivityDto(item.ScannedAt, "Scan", "Environment scan of " + item.MachineName, item.Device.Developer.User.Email, null, null))
             .ToListAsync();
 
-        var plans = await _plans.Query()
+        var plans = include is not null && include != "Plan" ? [] : await _plans.Query()
             .Where(item => developerId == null || item.DeveloperId == developerId)
             .OrderByDescending(item => item.CreatedAt).Take(take)
-            .Select(item => new ActivityDto(item.CreatedAt, "Plan", "Setup plan generated for " + item.Project.Name, item.Developer.User.Email, null))
+            .Select(item => new ActivityDto(item.CreatedAt, "Plan", "Setup plan generated for " + item.Project.Name, item.Developer.User.Email, null, null))
             .ToListAsync();
 
-        var approvals = await _approvals.Query()
+        var approvals = include is not null && include != "Approval" ? [] : await _approvals.Query()
             .Where(item => developerId == null || item.DeveloperId == developerId)
             .OrderByDescending(item => item.DecidedAt).Take(take)
-            .Select(item => new ActivityDto(item.DecidedAt, "Approval", item.Decision + ": " + item.Task.Title, item.Developer.User.Email, item.TaskId))
+            .Select(item => new ActivityDto(item.DecidedAt, "Approval", item.Decision + ": " + item.Task.Title, item.Developer.User.Email, item.TaskId, item.Decision))
             .ToListAsync();
 
-        var executions = await _logs.Query()
+        var executions = include is not null && include != "Execution" ? [] : await _logs.Query()
             .Where(item => developerId == null || item.Task.Plan.DeveloperId == developerId)
             .OrderByDescending(item => item.LogId).Take(take)
-            .Select(item => new ActivityDto(item.CompletedAt ?? item.StartedAt, "Execution", item.Result + ": " + item.Task.Title, item.Task.Plan.Developer.User.Email, item.TaskId))
+            .Select(item => new ActivityDto(item.CompletedAt ?? item.StartedAt, "Execution", item.Result + ": " + item.Task.Title, item.Task.Plan.Developer.User.Email, item.TaskId, item.Result))
             .ToListAsync();
 
         return registrations.Concat(scans).Concat(plans).Concat(approvals).Concat(executions)

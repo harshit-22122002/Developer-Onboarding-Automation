@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text;
 using System.Text.RegularExpressions;
 using DeveloperOnboarding.Shared;
@@ -8,7 +9,7 @@ namespace DeveloperOnboarding.Agent.Execution;
 public static class EnvFile
 {
     private const long MaxExistingBytes = 1024 * 1024;
-    private static readonly Regex Entry = new(@"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=", RegexOptions.Compiled);
+    private static readonly Regex Entry = new(@"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=(.*)$", RegexOptions.Compiled);
     private static readonly Regex PlainValue = new(@"^[A-Za-z0-9_./:@%+,=-]+\z", RegexOptions.Compiled);
     private static readonly Encoding Utf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
 
@@ -16,6 +17,7 @@ public static class EnvFile
     {
         var path = Path.Combine(directory, ".env");
         EnsureRegularFile(path);
+        RefuseTrackedEnv(directory);
 
         var pending = variables.ToDictionary(item => item.Name, item => item.Value, StringComparer.Ordinal);
         var lines = new List<string>();
@@ -26,22 +28,20 @@ public static class EnvFile
                 throw new InvalidOperationException($"{path} is too large to update.");
             }
 
-            foreach (var line in File.ReadAllLines(path))
+            foreach (var entry in ReadEntries(File.ReadAllLines(path)))
             {
-                var match = Entry.Match(line);
-                var name = match.Success ? match.Groups[1].Value : null;
-                if (name is not null && variables.Any(item => item.Name == name))
+                if (entry.Name is not null && variables.Any(item => item.Name == entry.Name))
                 {
-                    // Replace the first occurrence and drop later duplicates of the same variable.
-                    if (pending.Remove(name, out var value))
+                    // Replace the first occurrence, including a quoted value that spans several lines.
+                    if (pending.Remove(entry.Name, out var value))
                     {
-                        lines.Add(Format(name, value));
+                        lines.Add(Format(entry.Name, value));
                     }
 
                     continue;
                 }
 
-                lines.Add(line);
+                lines.AddRange(entry.Lines);
             }
         }
 
@@ -62,19 +62,107 @@ public static class EnvFile
         return path;
     }
 
-    private static string Format(string name, string value)
+    internal static string Format(string name, string value)
     {
         if (PlainValue.IsMatch(value))
         {
             return $"{name}={value}";
         }
 
+        // Most .env readers do not unescape \\ or \" inside quotes, so pick a quote the value does not contain.
         if (!value.Contains('\''))
         {
             return $"{name}='{value}'";
         }
 
-        return $"{name}=\"{value.Replace("\\", "\\\\").Replace("\"", "\\\"")}\"";
+        if (!value.Contains('"'))
+        {
+            return $"{name}=\"{value}\"";
+        }
+
+        if (!value.Contains('`'))
+        {
+            return $"{name}=`{value}`";
+        }
+
+        throw new InvalidOperationException($"{name} contains quotes that cannot be written safely to a .env file.");
+    }
+
+    private static List<EnvEntry> ReadEntries(string[] source)
+    {
+        var entries = new List<EnvEntry>();
+        for (var index = 0; index < source.Length; index++)
+        {
+            var match = Entry.Match(source[index]);
+            if (!match.Success)
+            {
+                entries.Add(new EnvEntry(null, [source[index]]));
+                continue;
+            }
+
+            var lines = new List<string> { source[index] };
+            var rest = match.Groups[2].Value.TrimStart();
+            if (rest.Length > 0 && rest[0] is '\'' or '"' or '`')
+            {
+                var quote = rest[0];
+                while (!ClosesQuote(string.Join('\n', lines), quote) && index + 1 < source.Length)
+                {
+                    index++;
+                    lines.Add(source[index]);
+                }
+            }
+
+            entries.Add(new EnvEntry(match.Groups[1].Value, lines));
+        }
+
+        return entries;
+    }
+
+    private static bool ClosesQuote(string text, char quote)
+    {
+        var start = text.IndexOf(quote);
+        return start >= 0 && text.IndexOf(quote, start + 1) >= 0;
+    }
+
+    /// <summary>A tracked .env would commit secrets on the next git commit, so the write is refused.</summary>
+    private static void RefuseTrackedEnv(string directory)
+    {
+        var git = Path.Combine(directory, ".git");
+        if (!Directory.Exists(git) && !File.Exists(git))
+        {
+            return;
+        }
+
+        try
+        {
+            var start = new ProcessStartInfo("git", "ls-files --error-unmatch -- .env")
+            {
+                WorkingDirectory = directory,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+            using var process = Process.Start(start);
+            if (process is null)
+            {
+                return;
+            }
+
+            process.WaitForExit(5000);
+            if (process.ExitCode == 0)
+            {
+                throw new InvalidOperationException(".env is tracked by Git in this repository, so secrets would be committed. Ask an administrator to remove it from version control.");
+            }
+        }
+        catch (InvalidOperationException)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            // A missing Git install or a placeholder .git folder is not proof that the file is tracked.
+        }
     }
 
     /// <summary>Keeps a newly created .env out of commits without changing the repository's .gitignore.</summary>
@@ -118,4 +206,6 @@ public static class EnvFile
             throw new InvalidOperationException($"{path} is a link and will not be used.");
         }
     }
+
+    private sealed record EnvEntry(string? Name, List<string> Lines);
 }
