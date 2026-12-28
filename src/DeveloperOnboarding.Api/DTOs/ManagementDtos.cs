@@ -71,7 +71,7 @@ public abstract class DeveloperProfileRequest
     [SingleLine, StringLength(150, ErrorMessage = "Manager name can be at most 150 characters.")]
     public string? ManagerName { get; set; }
 
-    [ValidEmail, StringLength(256, ErrorMessage = FieldMessages.EmailLength)]
+    [StringLength(256, ErrorMessage = FieldMessages.EmailLength)]
     public string? ManagerEmail { get; set; }
 }
 
@@ -111,7 +111,7 @@ public class CreateDeveloperRequest : DeveloperProfileRequest
 
 public class UpdateDeveloperRequest : DeveloperProfileRequest
 {
-    [Required(ErrorMessage = FieldMessages.EmailRequired), ValidEmail, StringLength(256, ErrorMessage = FieldMessages.EmailLength)]
+    [Required(ErrorMessage = FieldMessages.EmailRequired), StringLength(256, ErrorMessage = FieldMessages.EmailLength)]
     public string Email { get; set; } = string.Empty;
 
     /// <summary>Leave out to keep the current name.</summary>

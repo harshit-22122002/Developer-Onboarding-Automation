@@ -79,7 +79,7 @@ export function validateDeveloperForm(
       maxLength(150, 'Full name'),
       unchanged(form.fullName, developer?.fullName) ? pass : personName('Full name'),
     ),
-    email: check(form.email, email, unique('email', 'Email is already registered.')),
+    email: check(form.email, unchanged(form.email, developer?.email) ? pass : email, unique('email', 'Email is already registered.')),
     phoneNumber: unchanged(form.phoneNumber, developer?.profile?.phoneNumber) ? '' : phone(form.phoneNumber),
     employeeCode: check(
       form.employeeCode,
@@ -104,8 +104,10 @@ export function validateDeveloperForm(
       unchanged(form.managerName, developer?.profile?.managerName) ? pass : personName('Manager name'),
     ),
     managerEmail: form.managerEmail.trim()
-      ? check(form.managerEmail, email, (value) =>
-          sameText(value, form.email) ? 'The manager’s email must be different from the developer’s email.' : '',
+      ? check(
+          form.managerEmail,
+          unchanged(form.managerEmail, developer?.profile?.managerEmail) ? pass : email,
+          (value) => (sameText(value, form.email) ? 'The manager’s email must be different from the developer’s email.' : ''),
         )
       : '',
     password: developer ? '' : password(form.password),

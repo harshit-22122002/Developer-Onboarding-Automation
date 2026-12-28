@@ -85,15 +85,15 @@ export default function ProjectDetailPage() {
       {data && catalog.data ? (
         <>
           <Warnings title="Software conflicts for assigned developers" items={data.warnings} />
-          <div className="tabs" role="tablist" aria-label="Project sections">
+          <div className="tabs" aria-label="Project sections">
             {tabs.map(([key, label, count]) => (
-              <button key={key} type="button" role="tab" aria-selected={key === tab} onClick={() => show(key)}>
+              <button key={key} type="button" aria-current={key === tab ? 'page' : undefined} onClick={() => show(key)}>
                 {label}
                 {count ? <em>{count}</em> : null}
               </button>
             ))}
           </div>
-          <div role="tabpanel" className="stack">
+          <div className="stack">
             {tab === 'software' ? <Requirements {...section} items={data.requirements} catalog={catalog.data} /> : null}
             {tab === 'repositories' ? (
               <Repositories
