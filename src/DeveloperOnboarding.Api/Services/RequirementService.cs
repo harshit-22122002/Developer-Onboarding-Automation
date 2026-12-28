@@ -57,11 +57,13 @@ public class RequirementService
         await EnsureUniqueAsync(requirement);
 
         var keyChanged = previousKey != requirement.SoftwareKey;
-        foreach (var task in await OpenTasksAsync(requirement.ProjectId, previousKey))
+        var openTasks = await OpenTasksAsync(requirement.ProjectId, previousKey);
+        foreach (var task in openTasks)
         {
             if (keyChanged)
             {
                 task.Status = TaskStates.Skipped;
+                await SkipDependentsAsync(task);
                 continue;
             }
 
@@ -86,10 +88,17 @@ public class RequirementService
         foreach (var task in await OpenTasksAsync(requirement.ProjectId, requirement.SoftwareKey))
         {
             task.Status = TaskStates.Skipped;
+            await SkipDependentsAsync(task);
         }
 
         _requirements.Remove(requirement);
         await _requirements.SaveAsync();
+    }
+
+    private async Task SkipDependentsAsync(OnboardingTask task)
+    {
+        var planTasks = await _tasks.Query().Where(item => item.PlanId == task.PlanId).ToListAsync();
+        TaskMapper.SkipDependents(task, planTasks);
     }
 
     private async Task<List<OnboardingTask>> OpenTasksAsync(int projectId, string softwareKey) =>

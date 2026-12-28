@@ -91,6 +91,38 @@ public class RulesTests
     }
 
     [Theory]
+    [InlineData("GITHUB_TOKEN=ghp_secretvalue")]
+    [InlineData("NPM_TOKEN=npm_secretvalue")]
+    [InlineData("access_token=abc123secret")]
+    [InlineData("{\"password\": \"hunter2\"}")]
+    public void Prefixed_and_json_secrets_are_removed_from_logs(string text)
+    {
+        var redacted = LogRedactor.Redact(text);
+
+        Assert.DoesNotContain("secret", redacted, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("hunter2", redacted);
+        Assert.DoesNotContain("abc123", redacted);
+        Assert.Contains("[redacted]", redacted);
+    }
+
+    [Fact]
+    public void Best_installed_version_compares_every_part()
+    {
+        Assert.Equal("3.12.1", VersionRules.BestInstalled(["3.11.9", "3.12.1", "3.12.0"]));
+    }
+
+    [Fact]
+    public void A_skipped_prerequisite_blocks_later_tasks()
+    {
+        var install = new OnboardingTask { Sequence = 1, ActionType = TaskActions.InstallSoftware, Status = TaskStates.Skipped, Title = "Install Git" };
+        var clone = new OnboardingTask { Sequence = 2, ActionType = TaskActions.CloneRepository, Status = TaskStates.Approved, DependsOn = "1" };
+
+        Assert.Equal("Waiting for \"Install Git\" (Skipped).", TaskMapper.BlockedReason(clone, [install, clone]));
+        TaskMapper.SkipDependents(install, [install, clone]);
+        Assert.Equal(TaskStates.Skipped, clone.Status);
+    }
+
+    [Theory]
     [InlineData(SoftwareCatalog.NodeJs, "22.18.0", true)]
     [InlineData(SoftwareCatalog.NodeJs, "18.19.0", false)]
     [InlineData(SoftwareCatalog.Python, "3.13.6", false)]
