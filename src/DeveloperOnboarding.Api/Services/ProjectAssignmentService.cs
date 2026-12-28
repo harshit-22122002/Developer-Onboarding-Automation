@@ -34,17 +34,15 @@ public class ProjectAssignmentService
     public async Task<List<string>> AssignAsync(int projectId, int developerId)
     {
         var project = await _access.RequireAsync(projectId);
-        if (!await _developers.Query().AnyAsync(developer => developer.DeveloperId == developerId && developer.User.IsActive))
-        {
-            throw AppException.NotFound("Active developer was not found.");
-        }
+        var developer = await _developers.Query().FirstOrDefaultAsync(item => item.DeveloperId == developerId && item.User.IsActive)
+            ?? throw AppException.NotFound("Active developer was not found.");
 
         if (await _assignments.Query().AnyAsync(link => link.ProjectId == projectId && link.DeveloperId == developerId))
         {
             throw AppException.Conflict("Developer is already assigned to this project.");
         }
 
-        _assignments.Add(new DeveloperProject { ProjectId = projectId, DeveloperId = developerId });
+        _assignments.Add(new DeveloperProject { ProjectId = projectId, DeveloperId = developerId, Developer = developer, Project = project });
         await _notifications.ProjectAssignedAsync(developerId, project);
         await _assignments.SaveAsync();
         await _progress.RefreshAsync(developerId);
@@ -53,7 +51,7 @@ public class ProjectAssignmentService
 
     public async Task UnassignAsync(int projectId, int developerId)
     {
-        var link = await _assignments.Query().Include(item => item.Project)
+        var link = await _assignments.Query().Include(item => item.Project).Include(item => item.Developer)
                 .FirstOrDefaultAsync(item => item.ProjectId == projectId && item.DeveloperId == developerId)
             ?? throw AppException.NotFound("Assignment was not found.");
         await _notifications.ProjectUnassignedAsync(developerId, link.Project.Name);

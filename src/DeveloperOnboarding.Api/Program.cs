@@ -70,6 +70,7 @@ builder.Services.AddScoped<JwtTokenService>();
 builder.Services.AddSingleton<RegistrationPolicy>();
 builder.Services.AddScoped<CurrentUser>();
 builder.Services.AddScoped<AuthService>();
+builder.Services.AddScoped<IAuditActor, HttpAuditActor>();
 builder.Services.AddScoped<AuditService>();
 builder.Services.Configure<AccountOptions>(builder.Configuration.GetSection("Accounts"));
 builder.Services.AddScoped<AccountLinkService>();

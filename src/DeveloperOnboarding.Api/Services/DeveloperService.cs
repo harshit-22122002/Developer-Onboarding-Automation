@@ -318,6 +318,10 @@ public class DeveloperService
             return "Developer has onboarding history, so the account was deactivated and its devices were revoked.";
         }
 
+        await _developers.Query()
+            .Include(item => item.DeveloperProjects)
+            .Include(item => item.Devices)
+            .FirstAsync(item => item.DeveloperId == developerId);
         _users.Remove(developer.User);
         await _users.SaveAsync();
         _logger.LogInformation("Developer {DeveloperId} deleted", developerId);
