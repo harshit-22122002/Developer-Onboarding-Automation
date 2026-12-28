@@ -25,6 +25,13 @@ public class DevicesController : ControllerBase
     [HttpPost("pairing-code")]
     public async Task<ActionResult<PairingCodeResponse>> CreatePairingCode() => Ok(await _devices.CreatePairingCodeAsync());
 
+    [HttpGet("installer")]
+    public ActionResult<AgentPackageDto> Installer([FromServices] AgentPackage package) => Ok(package.Describe());
+
+    [HttpGet("installer/download")]
+    public IActionResult DownloadInstaller([FromServices] AgentPackage package) =>
+        PhysicalFile(package.RequirePath(), "application/vnd.microsoft.portable-executable", AgentPackage.FileName);
+
     [HttpGet("devices")]
     public async Task<ActionResult<List<DeviceDto>>> GetDevices() => Ok(await _devices.GetDevicesAsync());
 
@@ -77,6 +84,10 @@ public class AgentRuntimeController : ControllerBase
     [HttpPost("environment/scan")]
     public async Task<ActionResult<ScanUploadResponse>> UploadScan(ScanUploadRequest request) =>
         Ok(await _environment.SaveScanAsync(User.DeviceId(), request));
+
+    [HttpPost("tasks/resume")]
+    public async Task<ActionResult<ResumeResponse>> Resume(ResumeRequest request, [FromServices] RestartResumeService resume) =>
+        Ok(await resume.ResumeAsync(User.DeviceId(), request));
 
     [HttpGet("tasks/next")]
     public async Task<IActionResult> NextTask()

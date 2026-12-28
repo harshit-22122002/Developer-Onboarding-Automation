@@ -71,4 +71,10 @@ public record TaskResultRequest(
     [StringLength(50, ErrorMessage = "The detected version is too long.")] string? DetectedVersion,
     [MaxLength(200, ErrorMessage = "A result can include at most 200 software entries.")] List<ScannedSoftware>? VerifiedSoftware,
     DateTime StartedAt,
-    DateTime CompletedAt);
+    DateTime CompletedAt,
+    bool RestartRequired = false);
+
+/// <param name="BootedAt">When Windows last started, by the computer's own clock.</param>
+public record ResumeRequest(DateTime BootedAt);
+
+public record ResumeResponse(int Resumed, bool WaitingForRestart);

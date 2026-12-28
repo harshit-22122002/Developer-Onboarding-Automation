@@ -6,6 +6,7 @@ namespace DeveloperOnboarding.Api.Entities;
 public partial class OnboardingTask
 {
     private const int MaxNoteLength = 400;
+    public const string RestartNote = "Restart Windows to finish this installation. Setup continues automatically afterwards.";
     private const string DependencySkipNote = "Skipped because a required task was rejected: ";
 
     public bool IsWaiting() => Status is TaskStates.AwaitingApproval or TaskStates.Approved;
@@ -35,6 +36,31 @@ public partial class OnboardingTask
     public void Retry(string? note)
     {
         AwaitApproval(note);
+        ClearRunTimes();
+        RestartPendingSince = null;
+        ResumedAfterRestart = false;
+    }
+
+    public bool CanWaitForRestart() => InstallsSoftware() && !ResumedAfterRestart;
+
+    public void WaitForRestart(DateTime since)
+    {
+        Finish(TaskStates.Failed, RestartNote);
+        RestartPendingSince = since;
+    }
+
+    public void ResumeAfterRestart()
+    {
+        RestartPendingSince = null;
+        ResumedAfterRestart = true;
+        QueueAgain("Continuing after Windows restarted.");
+    }
+
+    public void ReviewAfterRestart()
+    {
+        RestartPendingSince = null;
+        ResumedAfterRestart = true;
+        AwaitApproval("Windows restarted. Approve this task again to continue.");
         ClearRunTimes();
     }
 

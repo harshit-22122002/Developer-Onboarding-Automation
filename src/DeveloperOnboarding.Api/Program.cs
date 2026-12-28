@@ -96,6 +96,8 @@ builder.Services.AddScoped<TaskAnalysisService>();
 builder.Services.AddScoped<TaskExpiryService>();
 builder.Services.AddScoped<TaskDispatchService>();
 builder.Services.AddScoped<TaskResultService>();
+builder.Services.AddScoped<RestartResumeService>();
+builder.Services.AddSingleton<AgentPackage>();
 builder.Services.AddScoped<OnboardingProgressService>();
 builder.Services.AddScoped<ProjectChangeService>();
 builder.Services.AddScoped<DashboardService>();

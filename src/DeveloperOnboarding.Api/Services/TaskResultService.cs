@@ -44,14 +44,23 @@ public class TaskResultService
         var (status, error) = await VerifyOutcomeAsync(task, request);
 
         var envConflict = status == TaskStates.Failed && task.ActionType == TaskActions.WriteEnvFile && request.ExitCode == EnvConflict.ExitCode;
-        task.Finish(status, envConflict ? EnvConflict.Note : null);
+        var waitsForRestart = status == TaskStates.Failed && request.RestartRequired && task.CanWaitForRestart();
+        if (waitsForRestart)
+        {
+            task.WaitForRestart(request.CompletedAt.ToUniversalTime());
+        }
+        else
+        {
+            task.Finish(status, envConflict ? EnvConflict.Note : null);
+        }
+
         if (status == TaskStates.Completed && task.InstallsSoftware())
         {
             await RerunVerificationAsync(task);
         }
 
         _logs.Add(CreateLog(deviceId, taskId, request, status, error));
-        if (status == TaskStates.Failed)
+        if (status == TaskStates.Failed && !waitsForRestart)
         {
             await _notifications.TaskFailedAsync(task);
         }

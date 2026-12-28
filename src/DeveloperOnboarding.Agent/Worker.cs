@@ -20,6 +20,7 @@ public class Worker : BackgroundService
     private readonly AgentOptions _options;
     private readonly ILogger<Worker> _logger;
     private volatile bool _scanRequested = true;
+    private bool _resumed;
 
     public Worker(BackendClient backend, EnvironmentScanner scanner, AutomationExecutor executor, ResultReporter reporter,
         DeviceCredentialStore store, IHostApplicationLifetime lifetime, IOptions<AgentOptions> options, ILogger<Worker> logger)
@@ -58,6 +59,11 @@ public class Worker : BackgroundService
     private async Task PollAsync(CancellationToken cancellationToken)
     {
         await _reporter.FlushAsync(cancellationToken);
+        if (!_resumed)
+        {
+            await ResumeAfterRestartAsync(cancellationToken);
+            _resumed = true;
+        }
 
         while (!cancellationToken.IsCancellationRequested)
         {
@@ -77,8 +83,34 @@ public class Worker : BackgroundService
 
             var result = await _executor.ExecuteAsync(task, cancellationToken);
             await _reporter.ReportAsync(task.TaskId, result, cancellationToken);
+            if (result.RestartRequired)
+            {
+                _logger.LogWarning("Restart Windows to finish '{Title}'. Setup continues after the restart.", task.Title);
+            }
+
             _scanRequested |= result.Status == TaskStates.Completed
                 && task.ActionType is TaskActions.InstallSoftware or TaskActions.UpdateSoftware;
+        }
+    }
+
+    private async Task ResumeAfterRestartAsync(CancellationToken cancellationToken)
+    {
+        var bootedAt = DateTime.UtcNow - TimeSpan.FromMilliseconds(Environment.TickCount64);
+        try
+        {
+            var response = await _backend.ResumeAsync(bootedAt, cancellationToken);
+            if (response.Resumed > 0)
+            {
+                _logger.LogInformation("Continuing {Count} task(s) after the restart", response.Resumed);
+            }
+            else if (response.WaitingForRestart)
+            {
+                _logger.LogWarning("Setup is waiting for Windows to restart.");
+            }
+        }
+        catch (BackendException ex) when (ex.StatusCode == HttpStatusCode.NotFound)
+        {
+            _logger.LogDebug("The server does not support resuming after a restart");
         }
     }
 

@@ -30,11 +30,44 @@ public class PowerShellExecutionService : IScriptRunner
 
     private readonly IProcessRunner _runner;
     private readonly TimeSpan _timeout;
+    private readonly string _scriptFolder;
 
     public PowerShellExecutionService(IProcessRunner runner, IOptions<AgentOptions> options)
     {
         _runner = runner;
         _timeout = TimeSpan.FromMinutes(options.Value.CommandTimeoutMinutes);
+        _scriptFolder = Path.Combine(options.Value.ResolvedDataDirectory, "scripts");
+    }
+
+    /// <summary>The installer is a single file, so its scripts are written out from the copy built into the agent.</summary>
+    public string GetScriptPath(AgentScript script)
+    {
+        var name = Files[script];
+        var shipped = Path.Combine(AppContext.BaseDirectory, "Scripts", name);
+        if (File.Exists(shipped))
+        {
+            return shipped;
+        }
+
+        return ExtractScript(name);
+    }
+
+    public string ExtractScript(string name)
+    {
+        using var resource = typeof(PowerShellExecutionService).Assembly.GetManifestResourceStream($"Scripts.{name}")
+            ?? throw new InvalidOperationException($"The script {name} is missing from the agent.");
+        using var buffer = new MemoryStream();
+        resource.CopyTo(buffer);
+        var content = buffer.ToArray();
+        var path = Path.Combine(_scriptFolder, name);
+        // Rewritten whenever it differs, so an edited copy is never run.
+        if (!File.Exists(path) || !File.ReadAllBytes(path).AsSpan().SequenceEqual(content))
+        {
+            Directory.CreateDirectory(_scriptFolder);
+            File.WriteAllBytes(path, content);
+        }
+
+        return path;
     }
 
     public Task<ProcessResult> RunAsync(AgentScript script, IReadOnlyDictionary<string, string> parameters,
@@ -43,7 +76,7 @@ public class PowerShellExecutionService : IScriptRunner
         var arguments = new List<string>
         {
             "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned",
-            "-File", Path.Combine(AppContext.BaseDirectory, "Scripts", Files[script])
+            "-File", GetScriptPath(script)
         };
         foreach (var (name, value) in parameters)
         {

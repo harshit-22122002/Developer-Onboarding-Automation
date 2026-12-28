@@ -111,6 +111,23 @@ export async function api<T = unknown>(path: string, options: RequestInit = {}):
   return data as T
 }
 
+/** Saves a file the API serves to signed-in users. */
+export async function download(path: string, fileName: string): Promise<void> {
+  const marker = getSessionMarker()
+  const response = await request(path, { signal: AbortSignal.timeout(10 * 60_000) })
+  if (!response.ok) {
+    const body = ((await response.json().catch(() => ({}))) ?? {}) as ErrorBody
+    if (response.status === 401) endSession(path, body, marker)
+    throw new ApiError(readError(body, response.status), response.status)
+  }
+  const url = URL.createObjectURL(await response.blob())
+  const link = document.createElement('a')
+  link.href = url
+  link.download = fileName
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(url), 60_000)
+}
+
 export function send<T = unknown>(path: string, method: 'POST' | 'PUT' | 'DELETE', body?: unknown): Promise<T> {
   return api<T>(path, { method, body: body === undefined ? undefined : JSON.stringify(body) })
 }

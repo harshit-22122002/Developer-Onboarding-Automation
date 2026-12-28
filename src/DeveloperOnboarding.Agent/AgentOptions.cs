@@ -2,7 +2,7 @@ namespace DeveloperOnboarding.Agent;
 
 public class AgentOptions
 {
-    public const string Version = "1.0.0";
+    public const string Version = "1.1.0";
 
     public string ServerUrl { get; set; } = "http://localhost:5003";
     public int PollSeconds { get; set; } = 10;

@@ -185,6 +185,12 @@ export interface Catalog {
   dependencyTypes: string[]
 }
 
+export interface AgentPackage {
+  available: boolean
+  sizeBytes: number
+  builtAt: string | null
+}
+
 export interface PairingCode {
   code: string
   expiresAt: string

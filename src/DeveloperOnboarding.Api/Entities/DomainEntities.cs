@@ -269,6 +269,12 @@ public partial class OnboardingTask
 
     public DateTime? StartedAt { get; set; }
     public DateTime? CompletedAt { get; set; }
+
+    /// <summary>Set, by the computer's clock, while the task waits for Windows to restart.</summary>
+    public DateTime? RestartPendingSince { get; set; }
+
+    /// <summary>A task resumes on its own only once.</summary>
+    public bool ResumedAfterRestart { get; set; }
     public SetupPlan Plan { get; set; } = null!;
     public ICollection<TaskApproval> Approvals { get; set; } = new List<TaskApproval>();
     public ICollection<TaskExecutionLog> ExecutionLogs { get; set; } = new List<TaskExecutionLog>();

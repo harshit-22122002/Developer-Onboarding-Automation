@@ -33,7 +33,8 @@ public class TaskDispatchService
     public async Task<AgentTask?> ClaimNextAsync(int deviceId)
     {
         await _expiry.FailLostAsync(deviceId);
-        if (await _tasks.Query().AnyAsync(task => task.Plan.Scan.DeviceId == deviceId && task.Status == TaskStates.Running))
+        if (await _tasks.Query().AnyAsync(task => task.Plan.Scan.DeviceId == deviceId && task.Status == TaskStates.Running)
+            || await RestartResumeService.Waiting(_tasks.Query(), deviceId).AnyAsync())
         {
             return null;
         }

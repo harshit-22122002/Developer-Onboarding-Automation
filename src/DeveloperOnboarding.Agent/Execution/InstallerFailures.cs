@@ -6,15 +6,19 @@ public static class InstallerFailures
     private static readonly uint[] RestartCodes = [0x8A150109, 0x8A15010A, 0x8A15010B, 3010, 1641];
     private static readonly uint[] CancelledCodes = [0x8A15010C, 0x800704C7, 1602, 1223];
 
+    public static bool NeedsRestart(ProcessResult process) =>
+        RestartCodes.Contains(unchecked((uint)process.ExitCode))
+        || $"{process.Output}\n{process.Error}".Contains("Restart your PC to finish installation", StringComparison.OrdinalIgnoreCase);
+
     public static string? Explain(string name, ProcessResult process)
     {
         var code = unchecked((uint)process.ExitCode);
         var text = $"{process.Output}\n{process.Error}";
         bool Has(string phrase) => text.Contains(phrase, StringComparison.OrdinalIgnoreCase);
 
-        if (RestartCodes.Contains(code) || Has("Restart your PC to finish installation"))
+        if (NeedsRestart(process))
         {
-            return $"{name} needs a restart. Restart Windows, start the Local Agent and retry.";
+            return $"{name} needs a restart. Restart Windows to finish the installation.";
         }
 
         if (CancelledCodes.Contains(code) || Has("cancelled by the user") || Has("canceled by the user"))

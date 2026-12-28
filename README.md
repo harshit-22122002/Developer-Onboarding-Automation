@@ -81,6 +81,20 @@ Emails are queued in the database with the change that caused them and retried a
 
 ## Connect the Local Agent
 
+### Installer
+
+Build the installer once and restart the API. Developers then download it from the **Computer** page.
+
+```powershell
+.\installer\Build-AgentInstaller.ps1 -ServerUrl https://onboarding.example.com
+```
+
+Add `-CertificateThumbprint` to sign it with a code-signing certificate from your certificate store. The installer sets the agent up for the current Windows user, starts it in the background at sign-in and writes its log to `%LOCALAPPDATA%\DevOnboardingAgent\agent.log`. Open **Developer Onboarding Agent** from the Start menu to pair again, and remove it from Windows Settings > Apps.
+
+When an installation needs a restart, setup pauses. After Windows restarts and the agent starts again, that task continues automatically once.
+
+### From source
+
 1. Sign in as a developer, open **Computer** and generate a pairing code (single use, 10 minutes).
 2. Run the agent on the developer's computer:
 
@@ -118,7 +132,7 @@ dotnet run --project src/DeveloperOnboarding.Agent -- --Agent:DryRun=false
 
 - Replacing a newer Node.js with an older one (for example 22 to 20) is not automated: its installer refuses. The plan says so and the task fails with that reason; uninstall the newer version first.
 - Python versions are installed side by side and found through the `py` launcher.
-- The agent runs as a console application; it is not packaged as a Windows service or installer.
+- The installed agent is updated by running a newer installer.
 - The supported version range of each tool is listed in `SoftwareCatalog` and needs updating as new major versions are released.
 
 ## Tests
@@ -158,6 +172,7 @@ The API package includes the React app, so one site serves both. Development set
 | `RateLimiting__AnalysisPermitsPerMinute` | AI requests per user per minute. Default 30. |
 | `Email__AppUrl` | Public dashboard address used for links in emails. |
 | `Email__MailerUrl`, `Email__MailerToken` | Address of the mailer and its shared token (32 characters or more). Run `npm start` in `mailer` with SMTP settings and the same value as `MAILER_TOKEN`. Emails stay queued until these are set. |
+| `AgentInstaller__Path` | Location of the agent installer. Default `AgentPackage\DevOnboardingAgentSetup.exe` beside the API. |
 | `Email__Enabled` | Set to `false` to turn notifications off. |
 
 Demo accounts and projects are seeded only in Development. Serve everything over HTTPS, either at the reverse proxy or with a Kestrel certificate. `GET /api/health` returns 503 when the database is unreachable. Set `Agent:ServerUrl` in the agent's `appsettings.json` to the HTTPS address.
@@ -168,7 +183,7 @@ The dashboard keeps its session in an HttpOnly cookie. API clients can still use
 
 ### Not yet covered
 
-HTTPS certificate and hosting setup, CI/CD, backups, file or central logging, list pagination, and an installer or Windows service for the agent.
+HTTPS certificate and hosting setup, CI/CD, backups, file or central logging, and list pagination.
 
 ## Design artifacts
 

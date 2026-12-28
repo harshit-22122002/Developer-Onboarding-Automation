@@ -268,7 +268,35 @@ public class AgentTests
 
         Assert.Equal(TaskStates.Failed, result.Status);
         Assert.Contains(expected, result.Error);
+        Assert.Equal(expected == "Restart Windows", result.RestartRequired);
     }
+
+    [Fact]
+    public void Built_in_scripts_replace_an_edited_copy()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"doa-{Guid.NewGuid():N}");
+        try
+        {
+            var service = new PowerShellExecutionService(new ProcessRunner(), Options.Create(new AgentOptions { DataDirectory = root }));
+            foreach (var file in Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "Scripts"), "*.ps1"))
+            {
+                var path = service.ExtractScript(Path.GetFileName(file));
+                File.WriteAllText(path, "edited");
+                service.ExtractScript(Path.GetFileName(file));
+                Assert.Equal(File.ReadAllBytes(file), File.ReadAllBytes(path));
+            }
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData(@"C:\Downloads\DevOnboardingAgentSetup (1).exe", true)]
+    [InlineData(@"C:\Programs\DevOnboardingAgent.exe", false)]
+    public void Only_the_downloaded_setup_installs_the_agent(string path, bool expected) =>
+        Assert.Equal(expected, DeveloperOnboarding.Agent.Setup.AgentInstaller.IsSetup(path));
 
     [Fact]
     public async Task A_failed_preflight_check_stops_the_task()

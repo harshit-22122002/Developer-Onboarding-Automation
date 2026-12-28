@@ -130,10 +130,6 @@ public class OnboardingWorkflowTests(ApiFactory factory) : IntegrationTest(facto
         Assert.Equal(HttpStatusCode.NoContent, (await agent.GetAsync("/api/agent/tasks/next")).StatusCode);
     }
 
-    private static async Task ApproveAllAsync(World world, PlanDto plan) =>
-        (await world.Developer.PostAsJsonAsync("/api/tasks/bulk",
-            new { taskIds = plan.Tasks.Select(task => task.TaskId), decision = "Approved" })).EnsureSuccessStatusCode();
-
     /// <summary>The agent claims success, but the detected version does not satisfy 20.x.</summary>
     private async Task<(World World, int TaskId)> FailUpdateAsync()
     {

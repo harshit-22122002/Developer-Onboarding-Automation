@@ -58,6 +58,7 @@ public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("RateLimiting:CredentialPermitsPerMinute", "10000");
         builder.UseSetting("RateLimiting:AnalysisPermitsPerMinute", "10000");
         builder.UseSetting("Email:Dispatch", "false");
+        builder.UseSetting("AgentInstaller:Path", Path.Combine(Path.GetTempPath(), $"missing-{Guid.NewGuid():N}.exe"));
         builder.UseSetting("Accounts:RequireEmailVerification", EnforcesAccountRules.ToString());
         builder.UseSetting("Accounts:RequirePasswordChange", EnforcesAccountRules.ToString());
         builder.ConfigureTestServices(services =>

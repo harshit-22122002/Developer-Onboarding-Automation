@@ -10,6 +10,9 @@ node_modules/
 frontend/dist/
 mailer/outbox/
 
+## Generated agent installer
+src/DeveloperOnboarding.Api/AgentPackage/
+
 ## Local
 *.log
 .env

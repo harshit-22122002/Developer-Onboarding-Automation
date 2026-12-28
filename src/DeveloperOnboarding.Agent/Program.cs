@@ -5,15 +5,39 @@ using DeveloperOnboarding.Agent.Communication;
 using DeveloperOnboarding.Agent.Execution;
 using DeveloperOnboarding.Agent.Registration;
 using DeveloperOnboarding.Agent.Scanning;
+using DeveloperOnboarding.Agent.Setup;
 using Microsoft.Extensions.Options;
 
 // Usage: DeveloperOnboarding.Agent [--pair CODE [--replace]] [--unpair]
+// The installed agent also accepts --background, --connect and --uninstall.
+var background = args.Contains("--background");
+var connect = args.Contains("--connect");
+if (background)
+{
+    SetupFlow.HideConsole();
+}
+
 // Settings are read from the agent's own folder, not from whatever folder it was started in.
 var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
 {
-    Args = args.Where(arg => arg != "--replace").ToArray(),
+    Args = args.Where(arg => !SetupFlow.Flags.Contains(arg)).ToArray(),
     ContentRootPath = AppContext.BaseDirectory
 });
+
+if (AgentInstaller.IsSetup(Environment.ProcessPath) || args.Contains("--install"))
+{
+    var serverUrl = builder.Configuration["server"] ?? AgentInstaller.BuiltInServerUrl
+        ?? builder.Configuration["Agent:ServerUrl"] ?? new AgentOptions().ServerUrl;
+    return SetupFlow.RunSetup(serverUrl);
+}
+
+if (background)
+{
+    var dataDirectory = new AgentOptions { DataDirectory = builder.Configuration["Agent:DataDirectory"] }.ResolvedDataDirectory;
+    builder.Logging.ClearProviders();
+    builder.Logging.AddProvider(new FileLoggerProvider(Path.Combine(dataDirectory, "agent.log")));
+}
+
 builder.Services.Configure<AgentOptions>(builder.Configuration.GetSection("Agent"));
 builder.Services.AddHttpClient<BackendClient>((services, client) =>
     {
@@ -46,6 +70,25 @@ if (!AgentOptions.IsSecureServerUrl(options.ServerUrl))
     return 1;
 }
 
+if (args.Contains("--uninstall"))
+{
+    Console.Write("Remove the Developer Onboarding Agent from this computer? [y/N] ");
+    if (!string.Equals(Console.ReadLine()?.Trim(), "y", StringComparison.OrdinalIgnoreCase))
+    {
+        return 1;
+    }
+
+    store.Delete();
+    host.Services.GetRequiredService<ResultReporter>().Clear();
+    AgentInstaller.Uninstall();
+    return 0;
+}
+
+if (connect)
+{
+    AgentInstaller.StopRunning();
+}
+
 // Two copies sharing one device key would run tasks side by side.
 var dataId = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Path.GetFullPath(options.ResolvedDataDirectory).ToUpperInvariant())));
 using var instance = new Mutex(initiallyOwned: true, $@"Local\DevOnboardingAgent-{dataId[..16]}", out var isOnlyInstance);
@@ -65,9 +108,19 @@ if (args.Contains("--unpair"))
 
 var credential = store.Load();
 var pairingCode = builder.Configuration["pair"];
+if (connect && pairingCode is null && credential?.ServerUrl == options.ServerUrl)
+{
+    Console.Write("This computer is already paired. Enter a new pairing code to pair it again, or press Enter to start the agent: ");
+    pairingCode = Console.ReadLine();
+    if (string.IsNullOrWhiteSpace(pairingCode))
+    {
+        pairingCode = null;
+    }
+}
+
 if (pairingCode is null && (credential is null || credential.ServerUrl != options.ServerUrl))
 {
-    if (Console.IsInputRedirected)
+    if (background || Console.IsInputRedirected)
     {
         logger.LogError("This computer is not paired. Run the agent with --pair CODE.");
         return 1;
@@ -110,6 +163,11 @@ if (!string.IsNullOrWhiteSpace(pairingCode))
     catch (Exception ex) when (ex is BackendException or HttpRequestException or TaskCanceledException)
     {
         logger.LogError("Pairing failed: {Message}", ex.Message);
+        if (connect)
+        {
+            SetupFlow.Pause();
+        }
+
         return 1;
     }
 }
@@ -118,6 +176,16 @@ else if (credential is null || credential.ServerUrl != options.ServerUrl)
     // The stored key belongs to another server and must not be sent to this one.
     logger.LogError("No pairing code was entered.");
     return 1;
+}
+
+if (connect)
+{
+    // The background copy needs the instance lock this process holds.
+    instance.Dispose();
+    AgentInstaller.StartInBackground();
+    Console.WriteLine("The agent is running in the background. You can return to the dashboard.");
+    SetupFlow.Pause();
+    return 0;
 }
 
 await host.RunAsync();

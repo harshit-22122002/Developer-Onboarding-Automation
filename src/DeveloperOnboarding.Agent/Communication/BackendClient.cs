@@ -37,6 +37,9 @@ public class BackendClient
     public Task<ScanUploadResponse> UploadScanAsync(ScanUploadRequest request, CancellationToken cancellationToken) =>
         SendAsync<ScanUploadResponse>(HttpMethod.Post, "api/agent/environment/scan", request, authenticate: true, cancellationToken)!;
 
+    public Task<ResumeResponse> ResumeAsync(DateTime bootedAt, CancellationToken cancellationToken) =>
+        SendAsync<ResumeResponse>(HttpMethod.Post, "api/agent/tasks/resume", new ResumeRequest(bootedAt), authenticate: true, cancellationToken)!;
+
     /// <summary>Returns null when no approved task is eligible.</summary>
     public Task<AgentTask?> NextTaskAsync(CancellationToken cancellationToken) =>
         SendAsync<AgentTask>(HttpMethod.Get, "api/agent/tasks/next", null, authenticate: true, cancellationToken);

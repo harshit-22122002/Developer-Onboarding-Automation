@@ -2,10 +2,10 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useSession } from '../auth'
 import { Icon } from '../icons'
-import type { Device, PairingCode } from '../types'
+import type { AgentPackage, Device, PairingCode } from '../types'
 import { Badge, Empty, Messages, Page, Panel, Stats, Table, Tile, When } from '../ui'
 import { Journey, ScanNotice } from '../onboarding'
-import { send } from '../api'
+import { download, send } from '../api'
 import { useAction, useApi } from '../hooks'
 
 export default function DevicesPage() {
@@ -190,6 +190,8 @@ export default function DevicesPage() {
 
 function Pairing({ paired }: { paired: boolean }) {
   const action = useAction()
+  const installer = useApi<AgentPackage>('/api/agent/installer')
+  const downloading = useAction()
   const [pairing, setPairing] = useState<PairingCode | null>(null)
   const [now, setNow] = useState(() => Date.now())
 
@@ -215,6 +217,7 @@ function Pairing({ paired }: { paired: boolean }) {
     <Panel>
       <div className="stack">
         <Messages error={action.error} message={action.message} />
+        <Messages error={downloading.error} message={downloading.message} />
         <div className="numbered">
           <span className="n">1</span>
           <div className="stack tight">
@@ -247,30 +250,68 @@ function Pairing({ paired }: { paired: boolean }) {
         <div className="numbered">
           <span className="n">2</span>
           <div className="stack tight">
-            <div>
-              <h3>Start the Local Agent</h3>
-              <p className="muted small">Run this command on the computer you want to set up.</p>
-            </div>
-            <div className="command">
-              <pre>{command}</pre>
-              <button
-                type="button"
-                className="sm"
-                disabled={!code}
-                onClick={() =>
-                  action.run(async () => {
-                    try {
-                      await navigator.clipboard.writeText(command)
-                    } catch {
-                      throw new Error('Copying is blocked in this browser. Select the command and copy it manually.')
+            {installer.data?.available ? (
+              <>
+                <div>
+                  <h3>Install the Local Agent</h3>
+                  <p className="muted small">
+                    Download and open the installer on the computer you want to set up, then enter your pairing code.
+                    The agent starts with Windows from then on.
+                  </p>
+                </div>
+                <div className="row">
+                  <button
+                    type="button"
+                    className={code ? 'primary' : ''}
+                    disabled={downloading.busy}
+                    onClick={() =>
+                      downloading.run(
+                        () => download('/api/agent/installer/download', 'DevOnboardingAgentSetup.exe'),
+                        'Installer downloaded. Open it from your downloads.',
+                      )
                     }
-                  }, 'Command copied.')
-                }
-              >
-                <Icon name="copy" small />
-                Copy
-              </button>
-            </div>
+                  >
+                    <Icon name="computer" small />
+                    {downloading.busy ? 'Downloading...' : 'Download installer'}
+                  </button>
+                  <span className="muted small">{Math.max(1, Math.round(installer.data.sizeBytes / 1048576))} MB</span>
+                </div>
+                {paired ? (
+                  <p className="muted small">
+                    Already installed? Open Developer Onboarding Agent from the Start menu and enter the new code.
+                  </p>
+                ) : null}
+              </>
+            ) : (
+              <>
+                <div>
+                  <h3>Start the Local Agent</h3>
+                  <p className="muted small">Run this command on the computer you want to set up.</p>
+                </div>
+                <div className="command">
+                  <pre>{command}</pre>
+                  <button
+                    type="button"
+                    className="sm"
+                    disabled={!code}
+                    onClick={() =>
+                      action.run(async () => {
+                        try {
+                          await navigator.clipboard.writeText(command)
+                        } catch {
+                          throw new Error(
+                            'Copying is blocked in this browser. Select the command and copy it manually.',
+                          )
+                        }
+                      }, 'Command copied.')
+                    }
+                  >
+                    <Icon name="copy" small />
+                    Copy
+                  </button>
+                </div>
+              </>
+            )}
             {paired ? (
               <p className="muted small">
                 Pairing the same computer again asks whether to replace its existing connection.

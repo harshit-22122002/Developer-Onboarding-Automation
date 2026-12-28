@@ -524,6 +524,12 @@ namespace DeveloperOnboarding.Api.Data.Migrations
                     b.Property<string>("RepositoryUrl")
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<DateTime?>("RestartPendingSince")
+                        .HasColumnType("datetime2");
+
+                    b.Property<bool>("ResumedAfterRestart")
+                        .HasColumnType("bit");
+
                     b.Property<int>("Sequence")
                         .HasColumnType("int");
 

@@ -95,6 +95,10 @@ public abstract class IntegrationTest : IDisposable
         return (await response.Content.ReadFromJsonAsync<PlanDto>())!;
     }
 
+    protected static async Task ApproveAllAsync(World world, PlanDto plan) =>
+        (await world.Developer.PostAsJsonAsync("/api/tasks/bulk",
+            new { taskIds = plan.Tasks.Select(task => task.TaskId), decision = "Approved" })).EnsureSuccessStatusCode();
+
     protected static Task<HttpResponseMessage> ReportAsync(HttpClient agent, int taskId, string status, string version) =>
         agent.PostAsJsonAsync($"/api/agent/tasks/{taskId}/result",
             new TaskResultRequest(status, "log", null, 0, version, null, DateTime.UtcNow, DateTime.UtcNow));

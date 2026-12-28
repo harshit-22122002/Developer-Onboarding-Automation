@@ -25,6 +25,7 @@
   <!-- Development settings hold demo credentials and are excluded from published packages. -->
   <ItemGroup>
     <Content Update="appsettings.Development.json" CopyToPublishDirectory="Never" />
+    <None Update="AgentPackage\*.exe" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <!-- "dotnet publish" builds the React app into wwwroot. Pass -p:SkipFrontend=true to publish the API only. -->

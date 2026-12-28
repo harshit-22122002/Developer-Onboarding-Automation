@@ -120,7 +120,7 @@ public class AutomationExecutor
 
         if (InstallerFailures.Explain(software.Name, process) is { } reason)
         {
-            return run.Failed(reason, process.ExitCode, detected);
+            return run.Failed(reason, process.ExitCode, detected) with { RestartRequired = InstallerFailures.NeedsRestart(process) };
         }
 
         return run.Failed(
