@@ -252,7 +252,8 @@ public class AutomationExecutor
         {
             ["Type"] = task.DependencyType!,
             ["Directory"] = directory,
-            ["RequiredVersion"] = task.TargetVersion ?? string.Empty
+            ["RequiredVersion"] = task.TargetVersion ?? string.Empty,
+            ["VersionRule"] = task.VersionRule ?? string.Empty
         }, cancellationToken));
     }
 
