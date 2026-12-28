@@ -91,7 +91,14 @@ export function useAction() {
     setMessage('')
   }, [])
 
-  return { busy, error, message, fields, status, run, clear }
+  const succeed = useCallback((text: string) => {
+    setError('')
+    setFields({})
+    setStatus(0)
+    setMessage(text)
+  }, [])
+
+  return { busy, error, message, fields, status, run, clear, succeed }
 }
 
 export type Action = ReturnType<typeof useAction>

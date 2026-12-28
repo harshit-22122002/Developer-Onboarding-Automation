@@ -74,7 +74,12 @@ public class AuthService
             return null;
         }
 
-        EnsureNotLocked(user);
+        if (IsLocked(user))
+        {
+            _logger.LogWarning("Failed sign-in attempt");
+            return null;
+        }
+
         if (_passwordHasher.VerifyHashedPassword(user, user.PasswordHash, request.Password) == PasswordVerificationResult.Failed)
         {
             _logger.LogWarning("Failed sign-in attempt");
@@ -113,13 +118,13 @@ public class AuthService
 
     private static void EnsureNotLocked(User user)
     {
-        if (user.LockedUntil is { } until && until > DateTime.UtcNow)
+        if (IsLocked(user))
         {
-            var minutes = Math.Max(1, (int)Math.Ceiling((until - DateTime.UtcNow).TotalMinutes));
-            throw AppException.TooManyRequests(
-                $"This account is temporarily locked after too many failed attempts. Try again in {minutes} minute{(minutes == 1 ? "" : "s")}.");
+            throw AppException.Invalid("currentPassword", "Current password is incorrect.");
         }
     }
+
+    private static bool IsLocked(User user) => user.LockedUntil is { } until && until > DateTime.UtcNow;
 
     /// <summary>Counted per account in the database, so guesses spread over many addresses are limited too.</summary>
     private async Task RecordFailureAsync(User user)
