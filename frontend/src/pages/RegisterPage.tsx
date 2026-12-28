@@ -6,7 +6,7 @@ import { useAuth } from '../auth'
 import { TextField, useValidation } from '../forms'
 import type { RegistrationOptions } from '../types'
 import { PasswordRules, useAction, useApi } from '../ui'
-import { check, companyEmail, email, maxLength, password, singleLine } from '../validation'
+import { check, companyEmail, email, maxLength, password, personName, singleLine } from '../validation'
 import { AuthLayout } from './LoginPage'
 
 export default function RegisterPage() {
@@ -17,7 +17,7 @@ export default function RegisterPage() {
   const options = useApi<RegistrationOptions>('/api/auth/registration')
   const domains = options.data?.allowedDomains ?? []
   const validation = useValidation(form, {
-    fullName: check(form.fullName, singleLine('Full name'), maxLength(150, 'Full name')),
+    fullName: check(form.fullName, singleLine('Full name'), maxLength(150, 'Full name'), personName('Full name')),
     email: check(form.email, email, companyEmail(domains)),
     password: password(form.password),
     confirmPassword: !form.confirmPassword ? 'Confirm your password.' : form.confirmPassword !== form.password ? 'The passwords do not match.' : '',

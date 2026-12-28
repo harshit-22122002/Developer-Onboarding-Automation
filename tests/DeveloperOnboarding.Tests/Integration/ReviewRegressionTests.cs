@@ -43,13 +43,8 @@ public class ReviewRegressionTests : IClassFixture<ApiFactory>
         projectResponse.EnsureSuccessStatusCode();
         var project = (await projectResponse.Content.ReadFromJsonAsync<ProjectDetailDto>())!;
 
-        var created = await admin.PostAsJsonAsync("/api/developers", new
-        {
-            email = "assigned-review@company.local",
-            password = ApiFactory.Password,
-            employeeCode = "REVIEW-1",
-            projectIds = new[] { project.ProjectId }
-        });
+        var created = await admin.PostAsJsonAsync("/api/developers", ApiFactory.NewDeveloper("assigned-review@company.local",
+            ("employeeCode", "REVIEW-1"), ("projectIds", new[] { project.ProjectId })));
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         var developer = (await created.Content.ReadFromJsonAsync<DeveloperDto>())!;
         Assert.Equal(project.ProjectId, Assert.Single(developer.Projects).ProjectId);

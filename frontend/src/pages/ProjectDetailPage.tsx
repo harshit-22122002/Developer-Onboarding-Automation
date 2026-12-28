@@ -8,7 +8,7 @@ import type { AssignedDeveloper, Catalog, CatalogOption, Developer, EnvironmentV
 import { Badge, Drawer, Empty, IconButton, Messages, Page, Panel, Person, Table, Tile, Warnings, formatDate, plural, send, useAction, useApi } from '../ui'
 import type { Action } from '../ui'
 import {
-  branch, check, folderName, maxLength, normalizeSubfolder, parseEnvFile, repositoryIdentity, repositoryUrl, required, singleLine, subfolder,
+  branch, check, folderName, maxLength, meaningful, normalizeSubfolder, parseEnvFile, repositoryIdentity, repositoryUrl, required, singleLine, subfolder,
   uniqueName, variableName, variableValue, version,
 } from '../validation'
 
@@ -313,7 +313,7 @@ function RepositoryDrawer({ section, item, items, catalog, projectFolder, onClos
   const installs = form.dependencyType !== 'None'
   const duplicate = others.find((other) => other.branch === chosenBranch && repositoryIdentity(other.url) === repositoryIdentity(form.url))
   const validation = useValidation(form, {
-    name: check(form.name, required('Enter a repository name.'), singleLine('Repository name'), maxLength(100, 'Repository name'),
+    name: check(form.name, required('Enter a repository name.'), singleLine('Repository name'), maxLength(100, 'Repository name'), meaningful('Repository name'),
       uniqueName(others.map((other) => other.name), 'repository')),
     url: repositoryUrl(form.url) || (duplicate ? `This repository and branch are already added as "${duplicate.name}".` : ''),
     branch: branch(form.branch),

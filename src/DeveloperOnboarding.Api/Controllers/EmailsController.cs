@@ -31,6 +31,11 @@ public class EmailsController : ControllerBase
         var query = _emails.Query().AsNoTracking();
         if (!string.IsNullOrEmpty(status))
         {
+            if (status is not (EmailNotification.Pending or EmailNotification.Sent or EmailNotification.Previewed or EmailNotification.Failed))
+            {
+                throw AppException.Invalid("status", "Unknown email status. Use Pending, Sent, Previewed or Failed.");
+            }
+
             query = query.Where(item => item.Status == status);
         }
 

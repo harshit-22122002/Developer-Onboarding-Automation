@@ -93,10 +93,10 @@ public record RetryRequest(bool OverwriteLocalValues = false);
 
 public class BulkDecisionRequest
 {
-    [Required, MinLength(1, ErrorMessage = "Select at least one task."), MaxLength(100, ErrorMessage = "Select at most 100 tasks at once.")]
+    [Required(ErrorMessage = "Select at least one task."), MinLength(1, ErrorMessage = "Select at least one task."), MaxLength(100, ErrorMessage = "Select at most 100 tasks at once.")]
     public List<int> TaskIds { get; set; } = new();
 
-    [Required, RegularExpression("^(Approved|Rejected)$", ErrorMessage = "Decision must be Approved or Rejected.")]
+    [Required(ErrorMessage = "Choose Approve or Reject."), RegularExpression("^(Approved|Rejected)$", ErrorMessage = "Decision must be Approved or Rejected.")]
     public string Decision { get; set; } = string.Empty;
 
     [StringLength(500, ErrorMessage = "Comment can be at most 500 characters.")]

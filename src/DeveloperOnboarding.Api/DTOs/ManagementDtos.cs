@@ -40,16 +40,16 @@ public abstract class DeveloperProfileRequest
     [SingleLine, StringLength(20, ErrorMessage = "Phone number can be at most 20 characters.")]
     public string? PhoneNumber { get; set; }
 
-    [SingleLine, StringLength(100, ErrorMessage = "Job title can be at most 100 characters.")]
+    [SingleLine, MeaningfulText, StringLength(100, ErrorMessage = "Job title can be at most 100 characters.")]
     public string? JobTitle { get; set; }
 
-    [SingleLine, StringLength(100, ErrorMessage = "Department can be at most 100 characters.")]
+    [SingleLine, MeaningfulText, StringLength(100, ErrorMessage = "Department can be at most 100 characters.")]
     public string? Department { get; set; }
 
-    [SingleLine, StringLength(100, ErrorMessage = "Team can be at most 100 characters.")]
+    [SingleLine, MeaningfulText, StringLength(100, ErrorMessage = "Team can be at most 100 characters.")]
     public string? Team { get; set; }
 
-    [SingleLine, StringLength(100, ErrorMessage = "Location can be at most 100 characters.")]
+    [SingleLine, MeaningfulText, StringLength(100, ErrorMessage = "Location can be at most 100 characters.")]
     public string? Location { get; set; }
 
     [StringLength(20, ErrorMessage = "Choose an employment type.")]
@@ -59,7 +59,7 @@ public abstract class DeveloperProfileRequest
     [StringLength(10, ErrorMessage = "Enter a valid start date.")]
     public string? StartDate { get; set; }
 
-    [SingleLine, StringLength(150, ErrorMessage = "Manager name can be at most 150 characters.")]
+    [SingleLine, PersonName, StringLength(150, ErrorMessage = "Manager name can be at most 150 characters.")]
     public string? ManagerName { get; set; }
 
     [ValidEmail, StringLength(256, ErrorMessage = FieldMessages.EmailLength)]
@@ -85,7 +85,7 @@ public class CreateDeveloperRequest : DeveloperProfileRequest
     [Required(ErrorMessage = "Enter a password."), StringLength(100, MinimumLength = 8, ErrorMessage = FieldMessages.PasswordLength)]
     public string Password { get; set; } = string.Empty;
 
-    [SingleLine, StringLength(150, ErrorMessage = FieldMessages.FullNameLength)]
+    [Required(ErrorMessage = "Enter the developer's full name."), SingleLine, PersonName, StringLength(150, ErrorMessage = FieldMessages.FullNameLength)]
     public string? FullName { get; set; }
 
     [StringLength(30, ErrorMessage = FieldMessages.CodeLength)]
@@ -101,7 +101,8 @@ public class UpdateDeveloperRequest : DeveloperProfileRequest
     [Required(ErrorMessage = FieldMessages.EmailRequired), ValidEmail, StringLength(256, ErrorMessage = FieldMessages.EmailLength)]
     public string Email { get; set; } = string.Empty;
 
-    [SingleLine, StringLength(150, ErrorMessage = FieldMessages.FullNameLength)]
+    /// <summary>Leave out to keep the current name.</summary>
+    [SingleLine, PersonName, StringLength(150, ErrorMessage = FieldMessages.FullNameLength)]
     public string? FullName { get; set; }
 
     [Required(ErrorMessage = "Enter an employee code."), StringLength(30, ErrorMessage = FieldMessages.CodeLength)]
@@ -154,7 +155,7 @@ public class SaveEnvironmentVariableRequest
 
 public class ImportEnvironmentVariablesRequest
 {
-    [Required, MinLength(1, ErrorMessage = "Paste at least one NAME=value line."), MaxLength(100, ErrorMessage = "Import at most 100 variables at once.")]
+    [Required(ErrorMessage = "Paste at least one NAME=value line."), MinLength(1, ErrorMessage = "Paste at least one NAME=value line."), MaxLength(100, ErrorMessage = "Import at most 100 variables at once.")]
     public List<SaveEnvironmentVariableRequest> Variables { get; set; } = new();
 }
 
@@ -162,7 +163,7 @@ public record AssignedDeveloperDto(int DeveloperId, string FullName, string Emai
 
 public class SaveProjectRequest
 {
-    [Required(ErrorMessage = "Enter a project name."), SingleLine, StringLength(150, ErrorMessage = "Project name can be at most 150 characters.")]
+    [Required(ErrorMessage = "Enter a project name."), SingleLine(ErrorMessage = "Project name cannot contain line breaks or control characters."), MeaningfulText(ErrorMessage = "Project name must include at least one letter or number."), StringLength(150, ErrorMessage = "Project name can be at most 150 characters.")]
     public string Name { get; set; } = string.Empty;
 
     [StringLength(1000, ErrorMessage = "Description can be at most 1000 characters.")]
@@ -176,7 +177,7 @@ public class SaveProjectRequest
 
 public class SaveRepositoryRequest
 {
-    [Required(ErrorMessage = "Enter a repository name."), SingleLine, StringLength(100, ErrorMessage = "Repository name can be at most 100 characters.")]
+    [Required(ErrorMessage = "Enter a repository name."), SingleLine(ErrorMessage = "Repository name cannot contain line breaks or control characters."), MeaningfulText(ErrorMessage = "Repository name must include at least one letter or number."), StringLength(100, ErrorMessage = "Repository name can be at most 100 characters.")]
     public string Name { get; set; } = string.Empty;
 
     [Required(ErrorMessage = "Enter the repository URL."), StringLength(500, ErrorMessage = "Repository URL can be at most 500 characters.")]
@@ -185,7 +186,7 @@ public class SaveRepositoryRequest
     [StringLength(100, ErrorMessage = "Branch can be at most 100 characters.")]
     public string? Branch { get; set; }
 
-    [StringLength(20)]
+    [StringLength(20, ErrorMessage = "Dependency type must be None, Npm or DotNet.")]
     public string? DependencyType { get; set; }
 
     [StringLength(200, ErrorMessage = "Working folder can be at most 200 characters.")]
@@ -196,16 +197,16 @@ public class SaveRepositoryRequest
 
 public class SaveRequirementRequest
 {
-    [StringLength(20)]
+    [StringLength(20, ErrorMessage = "Category must be Software or Setting.")]
     public string? Category { get; set; }
 
-    [Required(ErrorMessage = "Choose a requirement."), StringLength(50)]
+    [Required(ErrorMessage = "Choose a requirement."), StringLength(50, ErrorMessage = "Choose a requirement from the approved list.")]
     public string SoftwareKey { get; set; } = string.Empty;
 
     [StringLength(30, ErrorMessage = "Version can be at most 30 characters.")]
     public string? RequiredVersion { get; set; }
 
-    [StringLength(20)]
+    [StringLength(20, ErrorMessage = "Version rule must be Minimum, Exact or Latest.")]
     public string? VersionRule { get; set; }
 
     [SingleLine, StringLength(200, ErrorMessage = "Approved source can be at most 200 characters.")]

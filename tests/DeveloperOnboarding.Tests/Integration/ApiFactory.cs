@@ -23,6 +23,22 @@ public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     private readonly string _connectionString =
         $@"Server=(localdb)\MSSQLLocalDB;Database=DOA_Tests_{Guid.NewGuid():N};Trusted_Connection=True;TrustServerCertificate=True";
 
+    /// <summary>A valid developer request with the given fields replaced.</summary>
+    public static Dictionary<string, object?> NewDeveloper(string email, params (string Field, object? Value)[] fields)
+    {
+        var body = new Dictionary<string, object?>
+        {
+            ["email"] = email, ["password"] = Password, ["fullName"] = "Test Developer", ["jobTitle"] = "Engineer",
+            ["department"] = "Engineering", ["employmentType"] = "Full-time", ["startDate"] = "2026-01-05"
+        };
+        foreach (var (field, value) in fields)
+        {
+            body[field] = value;
+        }
+
+        return body;
+    }
+
     public FakeGenerativeClient Gemini { get; } = new();
     public FakeEmailSender Mail { get; } = new();
 

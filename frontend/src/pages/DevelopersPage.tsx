@@ -4,7 +4,7 @@ import { SelectField, TextField, useValidation } from '../forms'
 import { Icon } from '../icons'
 import type { Developer, Project } from '../types'
 import { Badge, Drawer, IconButton, Messages, Page, Panel, PasswordRules, Person, Pills, Table, Warnings, labelOf, send, useAction, useApi } from '../ui'
-import { EMPLOYMENT_TYPES, check, email, employeeCode, maxLength, password, phone, required, singleLine, startDate } from '../validation'
+import { EMPLOYMENT_TYPES, check, email, employeeCode, maxLength, meaningful, password, personName, phone, required, singleLine, startDate } from '../validation'
 import type { Rule } from '../validation'
 
 export default function DevelopersPage() {
@@ -131,24 +131,31 @@ function DeveloperDrawer({ developer, others, projects, onClose, onSaved, onRelo
   const [isActive, setIsActive] = useState(developer?.isActive ?? true)
   const [projectIds, setProjectIds] = useState<number[]>([])
   const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
-  // Older accounts may lack these details, so they are only required for new ones.
-  const needed = (message: string): Rule => (developer ? () => '' : required(message))
-  const text = (value: string, label: string, limit = 100, message?: string) =>
-    check(value, message ? needed(message) : () => '', singleLine(label), maxLength(limit, label))
+  // Older accounts may lack these details, but details that were filled in cannot be cleared.
+  const core = {
+    fullName: !developer || Boolean(developer.fullName),
+    jobTitle: !developer || Boolean(profile?.jobTitle),
+    department: !developer || Boolean(profile?.department),
+    employmentType: !developer || Boolean(profile?.employmentType),
+    startDate: !developer || Boolean(profile?.startDate),
+  }
+  const needed = (field: keyof typeof core, message: string): Rule => (core[field] ? required(message) : () => '')
+  const text = (value: string, label: string, first: Rule = () => '') =>
+    check(value, first, singleLine(label), maxLength(100, label), meaningful(label))
 
   const validation = useValidation(form, {
-    fullName: text(form.fullName, 'Full name', 150, 'Enter the developer’s full name.'),
+    fullName: check(form.fullName, needed('fullName', 'Enter the developer’s full name.'), singleLine('Full name'), maxLength(150, 'Full name'), personName('Full name')),
     email: check(form.email, email, (value) => (others.some((item) => same(item.email, value)) ? 'Email is already registered.' : '')),
     phoneNumber: phone(form.phoneNumber),
     employeeCode: check(form.employeeCode, developer ? required('Enter an employee code.') : () => '', employeeCode,
       (value) => (value.trim() && others.some((item) => same(item.employeeCode, value)) ? 'Employee code is already in use.' : '')),
-    jobTitle: text(form.jobTitle, 'Job title', 100, 'Enter a job title.'),
-    department: text(form.department, 'Department', 100, 'Enter a department.'),
+    jobTitle: text(form.jobTitle, 'Job title', needed('jobTitle', 'Enter a job title.')),
+    department: text(form.department, 'Department', needed('department', 'Enter a department.')),
     team: text(form.team, 'Team'),
     location: text(form.location, 'Location'),
-    employmentType: check(form.employmentType, needed('Choose an employment type.')),
-    startDate: check(form.startDate, needed('Choose a start date.'), form.startDate === profile?.startDate ? () => '' : startDate),
-    managerName: text(form.managerName, 'Manager name', 150),
+    employmentType: check(form.employmentType, needed('employmentType', 'Choose an employment type.')),
+    startDate: check(form.startDate, needed('startDate', 'Choose a start date.'), form.startDate === profile?.startDate ? () => '' : startDate),
+    managerName: check(form.managerName, singleLine('Manager name'), maxLength(150, 'Manager name'), personName('Manager name')),
     managerEmail: form.managerEmail.trim()
       ? check(form.managerEmail, email, (value) => (same(value, form.email) ? 'The manager’s email must be different from the developer’s email.' : ''))
       : '',
@@ -175,7 +182,6 @@ function DeveloperDrawer({ developer, others, projects, onClose, onSaved, onRelo
   }
 
   const signsOut = developer && (form.newPassword || !same(form.email, developer.email))
-  const editing = Boolean(developer)
 
   return (
     <Drawer
@@ -190,7 +196,7 @@ function DeveloperDrawer({ developer, others, projects, onClose, onSaved, onRelo
     >
       <fieldset className="form-section">
         <legend>Personal details</legend>
-        <TextField label="Full name" optional={editing} counter={150} binding={validation.field('fullName')} autoComplete="off" />
+        <TextField label="Full name" optional={!core.fullName} counter={150} binding={validation.field('fullName')} autoComplete="off" />
         <TextField label="Work email" type="email" binding={validation.field('email')} placeholder="name@company.com" autoComplete="off" />
         <TextField label="Phone number" optional type="tel" binding={validation.field('phoneNumber')} placeholder="+91 98765 43210" autoComplete="off" />
         <TextField label="Employee code" optional={!developer} counter={30} binding={validation.field('employeeCode')}
@@ -198,16 +204,16 @@ function DeveloperDrawer({ developer, others, projects, onClose, onSaved, onRelo
       </fieldset>
       <fieldset className="form-section">
         <legend>Employment</legend>
-        <TextField label="Job title" optional={editing} counter={100} binding={validation.field('jobTitle')} placeholder="Software Engineer" autoComplete="off" />
-        <TextField label="Department" optional={editing} counter={100} binding={validation.field('department')} list="departments" placeholder="Engineering" autoComplete="off" />
+        <TextField label="Job title" optional={!core.jobTitle} counter={100} binding={validation.field('jobTitle')} placeholder="Software Engineer" autoComplete="off" />
+        <TextField label="Department" optional={!core.department} counter={100} binding={validation.field('department')} list="departments" placeholder="Engineering" autoComplete="off" />
         <datalist id="departments">{DEPARTMENTS.map((item) => <option key={item} value={item} />)}</datalist>
         <TextField label="Team" optional counter={100} binding={validation.field('team')} placeholder="Payments" autoComplete="off" />
         <TextField label="Location" optional counter={100} binding={validation.field('location')} placeholder="Office or Remote" autoComplete="off" />
-        <SelectField label="Employment type" optional={editing} binding={validation.field('employmentType')}>
-          {editing ? <option value="">Not set</option> : null}
+        <SelectField label="Employment type" optional={!core.employmentType} binding={validation.field('employmentType')}>
+          {core.employmentType ? null : <option value="">Not set</option>}
           {EMPLOYMENT_TYPES.map((item) => <option key={item} value={item}>{item}</option>)}
         </SelectField>
-        <TextField label="Start date" optional={editing} type="date" binding={validation.field('startDate')} />
+        <TextField label="Start date" optional={!core.startDate} type="date" binding={validation.field('startDate')} />
       </fieldset>
       <fieldset className="form-section">
         <legend>Reporting manager</legend>

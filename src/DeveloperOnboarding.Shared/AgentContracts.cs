@@ -10,28 +10,28 @@ public static class DeviceHeaders
 }
 
 public record RegisterDeviceRequest(
-    [Required, StringLength(20)] string PairingCode,
-    [Required, StringLength(100)] string MachineName,
-    [Required, StringLength(200)] string OperatingSystem,
-    [StringLength(30)] string? AgentVersion,
+    [Required(ErrorMessage = "Enter a pairing code."), StringLength(20, ErrorMessage = "Pairing code is invalid or has expired. Generate a new code.")] string PairingCode,
+    [Required(ErrorMessage = "The computer name is missing."), StringLength(100, ErrorMessage = "The computer name can be at most 100 characters.")] string MachineName,
+    [Required(ErrorMessage = "The operating system is missing."), StringLength(200, ErrorMessage = "The operating system name can be at most 200 characters.")] string OperatingSystem,
+    [StringLength(30, ErrorMessage = "The agent version can be at most 30 characters.")] string? AgentVersion,
     bool ReplaceExisting = false);
 
 public record RegisterDeviceResponse(int DeviceId, string DeviceKey);
 
-public record HeartbeatRequest([StringLength(30)] string? AgentVersion);
+public record HeartbeatRequest([StringLength(30, ErrorMessage = "The agent version can be at most 30 characters.")] string? AgentVersion);
 
 public record HeartbeatResponse(bool ScanRequested);
 
 public record ScannedSoftware(
-    [Required, StringLength(50)] string Key,
-    [Required, StringLength(100)] string Name,
-    [StringLength(50)] string? Version,
+    [Required(ErrorMessage = "A scanned software key is missing."), StringLength(50, ErrorMessage = "A scanned software key is too long.")] string Key,
+    [Required(ErrorMessage = "A scanned software name is missing."), StringLength(100, ErrorMessage = "A scanned software name is too long.")] string Name,
+    [StringLength(50, ErrorMessage = "A scanned software version is too long.")] string? Version,
     bool Unknown = false);
 
 public record ScanUploadRequest(
-    [Required, StringLength(100)] string MachineName,
-    [Required, StringLength(300)] string OsInfo,
-    [Required, MaxLength(200)] List<ScannedSoftware> Software);
+    [Required(ErrorMessage = "The computer name is missing."), StringLength(100, ErrorMessage = "The computer name can be at most 100 characters.")] string MachineName,
+    [Required(ErrorMessage = "The operating system is missing."), StringLength(300, ErrorMessage = "The operating system details can be at most 300 characters.")] string OsInfo,
+    [Required(ErrorMessage = "The scan has no software list."), MaxLength(200, ErrorMessage = "A scan can include at most 200 software entries.")] List<ScannedSoftware> Software);
 
 public record ScanUploadResponse(int ScanId);
 
@@ -64,11 +64,11 @@ public record AgentTask(
     bool RemoveManagedVariables = false);
 
 public record TaskResultRequest(
-    [Required, RegularExpression("^(Completed|Failed|Skipped)$")] string Status,
+    [Required(ErrorMessage = "The task result is missing."), RegularExpression("^(Completed|Failed|Skipped)$", ErrorMessage = "The task result must be Completed, Failed or Skipped.")] string Status,
     string? Output,
     string? Error,
     int? ExitCode,
-    [StringLength(50)] string? DetectedVersion,
-    List<ScannedSoftware>? VerifiedSoftware,
+    [StringLength(50, ErrorMessage = "The detected version is too long.")] string? DetectedVersion,
+    [MaxLength(200, ErrorMessage = "A result can include at most 200 software entries.")] List<ScannedSoftware>? VerifiedSoftware,
     DateTime StartedAt,
     DateTime CompletedAt);

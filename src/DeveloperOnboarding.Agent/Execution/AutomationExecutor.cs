@@ -337,7 +337,9 @@ public class AutomationExecutor
 
         public TaskResultRequest Result(string status, int? exitCode = null, string? detectedVersion = null,
             List<ScannedSoftware>? verified = null, string? error = null) =>
-            new(status, _output.ToString().Trim(), error, exitCode, detectedVersion, verified, _startedAt, DateTime.UtcNow);
+            new(status, _output.ToString().Trim(), error, exitCode, detectedVersion, verified, _startedAt,
+                // A clock correction during the run must not put the end before the start.
+                DateTime.UtcNow < _startedAt ? _startedAt : DateTime.UtcNow);
 
         public TaskResultRequest Failed(string error, int? exitCode = null, string? detectedVersion = null,
             List<ScannedSoftware>? verified = null) =>

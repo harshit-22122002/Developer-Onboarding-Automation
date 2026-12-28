@@ -53,7 +53,7 @@
         {
           "name": "Create developer",
           "event": [{ "listen": "test", "script": { "exec": ["pm.collectionVariables.set('developerId', pm.response.json().developerId);"] } }],
-          "request": { "method": "POST", "url": "{{baseUrl}}/api/developers", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{ \"email\": \"postman.dev@company.local\", \"password\": \"Postman#2026\", \"fullName\": \"Postman Developer\", \"projectIds\": [{{projectId}}] }" } }
+          "request": { "method": "POST", "url": "{{baseUrl}}/api/developers", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{ \"email\": \"postman.dev@company.local\", \"password\": \"Postman#2026\", \"fullName\": \"Postman Developer\", \"jobTitle\": \"Software Engineer\", \"department\": \"Engineering\", \"employmentType\": \"Full-time\", \"startDate\": \"2026-01-05\", \"projectIds\": [{{projectId}}] }" } }
         },
         { "name": "Update developer", "request": { "method": "PUT", "url": "{{baseUrl}}/api/developers/{{developerId}}", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{ \"email\": \"postman.dev@company.local\", \"fullName\": \"Updated Name\", \"employeeCode\": \"DEV-9001\", \"isActive\": true }" } } },
         { "name": "Delete developer", "request": { "method": "DELETE", "url": "{{baseUrl}}/api/developers/{{developerId}}" } }

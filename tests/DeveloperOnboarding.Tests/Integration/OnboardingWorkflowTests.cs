@@ -146,7 +146,7 @@ public partial class OnboardingWorkflowTests : IClassFixture<ApiFactory>
 
         var email = $"dev-{suffix}@test.local";
         (await admin.PostAsJsonAsync("/api/developers",
-            new { email, password = ApiFactory.Password, projectIds = new[] { projectId } })).EnsureSuccessStatusCode();
+            ApiFactory.NewDeveloper(email, ("projectIds", new[] { projectId })))).EnsureSuccessStatusCode();
 
         return new World(admin, await _factory.SignInAsync(email), projectId);
     }

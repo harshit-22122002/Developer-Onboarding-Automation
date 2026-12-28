@@ -3,7 +3,7 @@ import type { SubmitEvent } from 'react'
 import { TextArea, TextField, useValidation } from './forms'
 import type { Project, ProjectDetail } from './types'
 import { Drawer, Messages, Panel, send, useAction, useApi } from './ui'
-import { check, folderName, maxLength, required, singleLine, uniqueName } from './validation'
+import { check, folderName, maxLength, meaningful, required, singleLine, uniqueName } from './validation'
 
 function useProjectForm(project: ProjectDetail | undefined, onSaved: (projectId: number) => void) {
   const action = useAction()
@@ -11,7 +11,7 @@ function useProjectForm(project: ProjectDetail | undefined, onSaved: (projectId:
   const [form, setForm] = useState({ name: project?.name ?? '', description: project?.description ?? '', instructions: project?.instructions ?? '' })
   const others = (projects.data ?? []).filter((item) => item.projectId !== project?.projectId).map((item) => item.name)
   const validation = useValidation(form, {
-    name: check(form.name, required('Enter a project name.'), singleLine('Project name'), maxLength(150, 'Project name'), uniqueName(others, 'project')),
+    name: check(form.name, required('Enter a project name.'), singleLine('Project name'), maxLength(150, 'Project name'), meaningful('Project name'), uniqueName(others, 'project')),
     description: maxLength(1000, 'Description')(form.description),
     instructions: maxLength(4000, 'Instructions')(form.instructions),
   }, (field, value) => setForm((previous) => ({ ...previous, [field]: value })), action.fields)

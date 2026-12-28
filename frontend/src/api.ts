@@ -11,6 +11,7 @@ interface ErrorBody {
   message?: string
   title?: string
   errors?: Record<string, string[]> | null
+  traceId?: string
 }
 
 export class ApiError extends Error {
@@ -84,6 +85,7 @@ export function errorMessage(error: unknown): string {
 }
 
 function readError(data: ErrorBody, status: number): string {
+  if (status >= 500 && data?.traceId) return `${data.message || 'Something went wrong on the server. Try again.'} Reference: ${data.traceId}`
   if (data?.message) return data.message
   if (data?.errors) return Object.values(data.errors).flat().join(' ')
   if (status === 403) return 'You do not have permission to perform this action.'

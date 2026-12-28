@@ -15,11 +15,22 @@ export const required = (message: string): Rule => (value) => (value.trim() ? ''
 export const maxLength = (limit: number, label: string): Rule => (value) => (value.trim().length > limit ? `${label} can be at most ${limit} characters.` : '')
 export const singleLine = (label: string): Rule => (value) => (/\p{Cc}/u.test(value) ? `${label} cannot contain line breaks or control characters.` : '')
 
+export const personName = (label: string): Rule => (value) => {
+  const text = value.trim()
+  return !text || /^[\p{L}\p{M}][\p{L}\p{M} .'’-]*$/u.test(text) ? '' : `${label} can contain only letters, spaces, apostrophes, hyphens and full stops.`
+}
+export const meaningful = (label: string): Rule => (value) =>
+  !value.trim() || /[\p{L}\p{Nd}]/u.test(value) ? '' : `${label} must include at least one letter or number.`
+
+const LOCAL = "[\\p{L}\\p{Nd}!#$%&'*+/=?^_`{|}~-]+"
+const LABEL = '[\\p{L}\\p{Nd}](?:[\\p{L}\\p{Nd}-]*[\\p{L}\\p{Nd}])?'
+const EMAIL = new RegExp(`^${LOCAL}(?:\\.${LOCAL})*@${LABEL}(?:\\.${LABEL})+$`, 'u')
+
 export const email: Rule = (value) => {
   const text = value.trim()
   if (!text) return 'Enter an email address.'
   if (text.length > 256) return 'Email can be at most 256 characters.'
-  return /^[^@\s]+@[^@\s.]+(\.[^@\s.]+)+$/.test(text) ? '' : 'Enter a valid email address, such as name@company.com.'
+  return EMAIL.test(text) && text.indexOf('@') <= 64 ? '' : 'Enter a valid email address, such as name@company.com.'
 }
 
 export const companyEmail = (domains: string[]): Rule => (value) => {
@@ -56,7 +67,7 @@ export const phone: Rule = (value) => {
   const text = value.trim()
   if (!text) return ''
   const digits = text.replace(/\D/g, '').length
-  return text.length <= 20 && /^\+?[0-9 ()-]+$/.test(text) && digits >= 7 && digits <= 15
+  return text.length <= 20 && /^\+?(?:\(\d+\)|\d)(?:[ -]?(?:\(\d+\)|\d))*$/.test(text) && digits >= 7 && digits <= 15
     ? ''
     : 'Enter a valid phone number with 7 to 15 digits, such as +91 98765 43210.'
 }
@@ -67,7 +78,7 @@ export const startDate: Rule = (value) => {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(date.getTime())) return 'Enter a valid start date.'
   const limit = new Date()
   limit.setUTCFullYear(limit.getUTCFullYear() + 1)
-  return date.getUTCFullYear() < 1970 || date > limit ? 'Start date must be after 1970 and no more than a year from today.' : ''
+  return date.getUTCFullYear() < 1970 || date > limit ? 'Start date must be from 1 January 1970 up to one year from today.' : ''
 }
 
 const RESERVED = /^(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])$/i

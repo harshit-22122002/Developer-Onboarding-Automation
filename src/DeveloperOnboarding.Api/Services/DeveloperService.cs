@@ -20,7 +20,7 @@ public class DeveloperService
     private readonly IRepository<Project> _projects;
     private readonly IRepository<Device> _devices;
     private readonly IRepository<OnboardingTask> _tasks;
-    private static readonly Regex PhonePattern = new(@"^\+?[0-9 ()-]+$", RegexOptions.Compiled);
+    private static readonly Regex PhonePattern = new(@"^\+?(\([0-9]+\)|[0-9])([ -]?(\([0-9]+\)|[0-9]))*\z", RegexOptions.Compiled);
     private readonly NotificationService _notifications;
     private readonly ProjectChangeService _changes;
     private readonly ILogger<DeveloperService> _logger;
@@ -119,6 +119,11 @@ public class DeveloperService
 
     public async Task<DeveloperDto> CreateAsync(CreateDeveloperRequest request)
     {
+        Require(request.JobTitle, "jobTitle", "Enter a job title.");
+        Require(request.Department, "department", "Enter a department.");
+        Require(request.EmploymentType, "employmentType", "Choose an employment type.");
+        Require(request.StartDate, "startDate", "Choose a start date.");
+
         var projectIds = (request.ProjectIds ?? new List<int>()).Distinct().ToList();
         if (await _projects.Query().CountAsync(item => projectIds.Contains(item.ProjectId) && !item.IsArchived) != projectIds.Count)
         {
@@ -160,9 +165,19 @@ public class DeveloperService
             developer.User.SessionVersion++;
         }
 
+        // Older accounts may lack these details, but details that were filled in cannot be cleared.
+        KeepFilled(developer.FullName, request.FullName, "fullName", "Enter the developer's full name.");
+        KeepFilled(developer.JobTitle, request.JobTitle, "jobTitle", "Enter a job title.");
+        KeepFilled(developer.Department, request.Department, "department", "Enter a department.");
+        KeepFilled(developer.EmploymentType, request.EmploymentType, "employmentType", "Choose an employment type.");
+        if (developer.StartDate is not null && request.StartDate is not null)
+        {
+            Require(request.StartDate, "startDate", "Choose a start date.");
+        }
+
         ApplyProfile(developer, request, email);
         developer.User.Email = email;
-        developer.FullName = request.FullName?.Trim() ?? string.Empty;
+        developer.FullName = request.FullName?.Trim() ?? developer.FullName;
         developer.EmployeeCode = code;
         developer.User.IsActive = request.IsActive;
         developer.Revision = revision;
@@ -205,6 +220,22 @@ public class DeveloperService
         return await GetAsync(developerId);
     }
 
+    private static void Require(string? value, string field, string message)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            throw AppException.Invalid(field, message);
+        }
+    }
+
+    private static void KeepFilled(string current, string? requested, string field, string message)
+    {
+        if (current.Length > 0 && requested is not null)
+        {
+            Require(requested, field, message);
+        }
+    }
+
     private static void ApplyProfile(Developer developer, DeveloperProfileRequest request, string email)
     {
         if (request.PhoneNumber?.Trim() is { } phone)
@@ -243,7 +274,7 @@ public class DeveloperService
                 var today = DateOnly.FromDateTime(DateTime.UtcNow);
                 if (date != developer.StartDate && (date.Year < 1970 || date > today.AddYears(1)))
                 {
-                    throw AppException.Invalid("startDate", "Start date must be after 1970 and no more than a year from today.");
+                    throw AppException.Invalid("startDate", "Start date must be from 1 January 1970 up to one year from today.");
                 }
 
                 developer.StartDate = date;

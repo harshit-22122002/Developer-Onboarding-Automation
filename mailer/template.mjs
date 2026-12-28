@@ -2,12 +2,14 @@ const escape = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
 })[char])
 
-const EMAIL = /^[^@\s<>",;]+@[^@\s<>",;.]+(\.[^@\s<>",;.]+)+$/
+const LOCAL = "[\\p{L}\\p{Nd}!#$%&'*+/=?^_`{|}~-]+"
+const LABEL = '[\\p{L}\\p{Nd}](?:[\\p{L}\\p{Nd}-]*[\\p{L}\\p{Nd}])?'
+const EMAIL = new RegExp(`^${LOCAL}(?:\\.${LOCAL})*@${LABEL}(?:\\.${LABEL})+$`, 'u')
 
 /** Checks the message sent by the API. Returns an error message or an empty string. */
 export function validate(message) {
   if (!message || typeof message !== 'object') return 'A message is required.'
-  if (typeof message.to !== 'string' || message.to.length > 256 || !EMAIL.test(message.to)) return 'The recipient is not a valid email address.'
+  if (typeof message.to !== 'string' || message.to.length > 256 || !EMAIL.test(message.to) || message.to.indexOf('@') > 64) return 'The recipient is not a valid email address.'
   if (typeof message.subject !== 'string' || !message.subject.trim() || message.subject.length > 200 || /[\r\n]/.test(message.subject)) return 'The subject is invalid.'
   if (!Array.isArray(message.paragraphs) || message.paragraphs.length === 0) return 'The message has no content.'
   if (message.action && !/^https?:\/\/[^\s"<>]+$/.test(message.action.url ?? '')) return 'The action link is invalid.'

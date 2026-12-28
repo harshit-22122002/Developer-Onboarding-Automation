@@ -123,6 +123,16 @@ public class AutomationManagementService
             throw AppException.Conflict($"Task is {task.Status}; a result was not expected.");
         }
 
+        if (request.StartedAt == default || request.CompletedAt == default)
+        {
+            throw AppException.Invalid(request.StartedAt == default ? "startedAt" : "completedAt", "The task result needs a start and an end time.");
+        }
+
+        if (request.CompletedAt.ToUniversalTime() < request.StartedAt.ToUniversalTime())
+        {
+            throw AppException.Invalid("completedAt", "The task's end time cannot be before its start time.");
+        }
+
         var status = request.Status;
         var error = request.Error;
         if (status == TaskStates.Completed)

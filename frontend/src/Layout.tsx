@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth, useSession } from './auth'
 import { Icon } from './icons'
@@ -35,7 +36,7 @@ export function Brand() {
   )
 }
 
-export default function Layout() {
+export default function Layout({ children }: { children?: ReactNode }) {
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const { logout } = useAuth()
@@ -104,11 +105,11 @@ export default function Layout() {
           <button type="button" className="ghost menu-toggle" aria-label="Menu" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}>
             <Icon name="menu" />
           </button>
-          <span className="crumb">{session.role} / <b>{current?.[1] ?? 'Account'}</b></span>
+          <span className="crumb">{session.role} / <b>{current?.[1] ?? (children ? 'Not found' : 'Account')}</b></span>
           <Search isAdmin={isAdmin} />
         </div>
         <main onClick={() => setMenuOpen(false)}>
-          <DeveloperSummary.Provider value={developerSummary}><ErrorBoundary key={pathname}><Outlet /></ErrorBoundary></DeveloperSummary.Provider>
+          <DeveloperSummary.Provider value={developerSummary}><ErrorBoundary key={pathname}>{children ?? <Outlet />}</ErrorBoundary></DeveloperSummary.Provider>
         </main>
       </div>
     </div>

@@ -1,5 +1,5 @@
 import type { ComponentType } from 'react'
-import { Navigate, Route, Routes } from 'react-router-dom'
+import { Route, Routes } from 'react-router-dom'
 import { RedirectIfAuthenticated, RequireAuth } from './auth'
 import Layout from './Layout'
 import AccountPage from './pages/AccountPage'
@@ -12,6 +12,7 @@ import EnvironmentPage from './pages/EnvironmentPage'
 import HistoryPage from './pages/HistoryPage'
 import LoginPage from './pages/LoginPage'
 import MyProjectsPage from './pages/MyProjectsPage'
+import NotFoundPage from './pages/NotFoundPage'
 import ProjectDetailPage from './pages/ProjectDetailPage'
 import ProjectsPage from './pages/ProjectsPage'
 import RegisterPage from './pages/RegisterPage'
@@ -62,7 +63,7 @@ export default function App() {
           {ROLE_ROUTES[role].map(([path, RolePage]) => <Route key={path} path={path} element={<RolePage />} />)}
         </Route>
       ))}
-      <Route path="*" element={<Navigate to="/" replace />} />
+      <Route path="*" element={<NotFoundPage />} />
     </Routes>
   )
 }

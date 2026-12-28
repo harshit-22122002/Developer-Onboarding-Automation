@@ -4,6 +4,8 @@ import { Icon } from '../icons'
 import type { BulkDecisionResult, Plan, Task } from '../types'
 import { AiCard, Badge, Empty, Journey, Messages, Page, Panel, Warnings, plural, send, timeAgo, useAction, useApi } from '../ui'
 
+const MAX_BULK = 100
+
 const canApprove = (task: Task) => task.status === 'AwaitingApproval' || task.status === 'Rejected'
 const canReject = (task: Task) => task.status === 'AwaitingApproval' || task.status === 'Approved'
 
@@ -109,10 +111,12 @@ function PlanPanel({ plan, reload }: { plan: Plan; reload: () => void }) {
       </Panel>
       {chosen.length ? (
         <div className="bulk">
-          <span className="grow">{plural(chosen.length, 'task')} selected</span>
+          <span className="grow" role="status">
+            {chosen.length > MAX_BULK ? `${chosen.length} tasks selected. Select at most ${MAX_BULK} at once.` : `${plural(chosen.length, 'task')} selected`}
+          </span>
           <button type="button" onClick={() => setSelected([])}>Clear</button>
-          <button type="button" className="danger" onClick={() => bulk('Rejected')} disabled={action.busy}>Reject</button>
-          <button type="button" className="primary" onClick={() => bulk('Approved')} disabled={action.busy}>Approve selected</button>
+          <button type="button" className="danger" onClick={() => bulk('Rejected')} disabled={action.busy || chosen.length > MAX_BULK}>Reject</button>
+          <button type="button" className="primary" onClick={() => bulk('Approved')} disabled={action.busy || chosen.length > MAX_BULK}>Approve selected</button>
         </div>
       ) : null}
     </div>

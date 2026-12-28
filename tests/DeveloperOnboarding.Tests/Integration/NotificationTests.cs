@@ -49,7 +49,7 @@ public partial class OnboardingWorkflowTests
             ("managerEmail", "nope"), ("managerEmail", $"bad-{suffix}@test.local"), ("jobTitle", new string('x', 101))
         })
         {
-            var body = new Dictionary<string, string> { ["email"] = $"bad-{suffix}@test.local", ["password"] = ApiFactory.Password, [field] = value };
+            var body = ApiFactory.NewDeveloper($"bad-{suffix}@test.local", (field, value));
             await AssertFieldError(await admin.PostAsJsonAsync("/api/developers", body), HttpStatusCode.BadRequest, field);
         }
 

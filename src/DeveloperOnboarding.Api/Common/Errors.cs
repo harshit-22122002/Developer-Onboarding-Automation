@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Diagnostics;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
 namespace DeveloperOnboarding.Api.Common;
@@ -43,13 +44,21 @@ public class GlobalExceptionHandler : IExceptionHandler
         {
             AppException app => (app.StatusCode, app.Message),
             DbUpdateConcurrencyException => (StatusCodes.Status409Conflict, "Someone else changed this at the same time. Reload and try again."),
-            DbUpdateException => (StatusCodes.Status409Conflict, "The change conflicts with existing data."),
-            _ => (StatusCodes.Status500InternalServerError, "An unexpected error occurred.")
+            DbUpdateException { InnerException: SqlException { Number: 2601 or 2627 or 547 } } =>
+                (StatusCodes.Status409Conflict, "The change conflicts with existing data."),
+            BadHttpRequestException bad => (bad.StatusCode, bad.StatusCode == StatusCodes.Status413PayloadTooLarge
+                ? "The request is too large."
+                : "The request could not be read."),
+            _ => (StatusCodes.Status500InternalServerError, "An unexpected error occurred. Try again.")
         };
 
         if (status >= StatusCodes.Status500InternalServerError)
         {
-            _logger.LogError(exception, "Unhandled error for {Method} {Path}", context.Request.Method, context.Request.Path);
+            _logger.LogError(exception, "Unhandled error for {Method} {Path} ({TraceId})", context.Request.Method, context.Request.Path, context.TraceIdentifier);
+        }
+        else if (exception is DbUpdateException and not DbUpdateConcurrencyException)
+        {
+            _logger.LogWarning(exception, "Database rejected {Method} {Path} ({TraceId})", context.Request.Method, context.Request.Path, context.TraceIdentifier);
         }
         else
         {

@@ -20,7 +20,7 @@ public class RegisterRequest
     [Required(ErrorMessage = "Enter a password."), StringLength(100, MinimumLength = 8, ErrorMessage = "Password must be 8 to 100 characters.")]
     public string Password { get; set; } = string.Empty;
 
-    [SingleLine, StringLength(150, ErrorMessage = "Full name can be at most 150 characters.")]
+    [SingleLine, PersonName, StringLength(150, ErrorMessage = "Full name can be at most 150 characters.")]
     public string? FullName { get; set; }
 }
 

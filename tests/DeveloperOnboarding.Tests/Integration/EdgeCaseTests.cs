@@ -66,9 +66,9 @@ public partial class OnboardingWorkflowTests
     {
         var world = await ArrangeAsync();
 
-        await AssertFieldError(await world.Admin.PostAsJsonAsync("/api/developers", new { email = "a@b", password = ApiFactory.Password }), HttpStatusCode.BadRequest, "email");
-        await AssertFieldError(await world.Admin.PostAsJsonAsync("/api/developers", new { email = "weak@test.local", password = "password" }), HttpStatusCode.BadRequest, "password");
-        await AssertFieldError(await world.Admin.PostAsJsonAsync("/api/developers", new { email = ApiFactory.AdminEmail, password = ApiFactory.Password }), HttpStatusCode.Conflict, "email");
+        await AssertFieldError(await world.Admin.PostAsJsonAsync("/api/developers", ApiFactory.NewDeveloper("a@b")), HttpStatusCode.BadRequest, "email");
+        await AssertFieldError(await world.Admin.PostAsJsonAsync("/api/developers", ApiFactory.NewDeveloper("weak@test.local", ("password", "password"))), HttpStatusCode.BadRequest, "password");
+        await AssertFieldError(await world.Admin.PostAsJsonAsync("/api/developers", ApiFactory.NewDeveloper(ApiFactory.AdminEmail)), HttpStatusCode.Conflict, "email");
         await AssertFieldError(await world.Admin.PostAsJsonAsync("/api/projects", new { name = "" }), HttpStatusCode.BadRequest, "name");
         await AssertFieldError(await world.Admin.PostAsJsonAsync($"/api/projects/{world.ProjectId}/repositories",
             new { name = "x", url = "https://user:pw@github.com/a/b" }), HttpStatusCode.BadRequest, "url");
