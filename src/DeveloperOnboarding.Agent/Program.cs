@@ -26,37 +26,15 @@ var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
 
 if (AgentInstaller.IsSetup(Environment.ProcessPath) || args.Contains("--install"))
 {
-    return SetupFlow.RunSetup(SetupServerUrl(args, builder.Configuration));
+    return RunSetupMode(args, builder.Configuration);
 }
 
 if (background)
 {
-    var dataDirectory = new AgentOptions { DataDirectory = builder.Configuration["Agent:DataDirectory"] }.ResolvedDataDirectory;
-    builder.Logging.ClearProviders();
-    builder.Logging.AddProvider(new FileLoggerProvider(Path.Combine(dataDirectory, "agent.log")));
+    ConfigureBackgroundLogging(builder);
 }
 
-builder.Services.Configure<AgentOptions>(builder.Configuration.GetSection("Agent"));
-builder.Services.AddHttpClient<BackendClient>((services, client) =>
-    {
-        client.BaseAddress = new Uri(services.GetRequiredService<IOptions<AgentOptions>>().Value.ServerUrl.TrimEnd('/') + "/");
-        client.Timeout = TimeSpan.FromSeconds(30);
-    })
-    // A redirect would forward the device key headers to another address.
-    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
-builder.Logging.AddFilter("System.Net.Http.HttpClient", LogLevel.Warning);
-
-builder.Services.AddSingleton<DeviceCredentialStore>();
-builder.Services.AddSingleton<IProcessRunner, ProcessRunner>();
-builder.Services.AddSingleton<IScriptRunner, PowerShellExecutionService>();
-builder.Services.AddSingleton<IVersionDetector, VersionDetector>();
-builder.Services.AddSingleton<EnvironmentScanner>();
-builder.Services.AddSingleton<IPreflight, Preflight>();
-builder.Services.AddSingleton<AutomationExecutor>();
-builder.Services.AddSingleton<ResultReporter>();
-builder.Services.AddSingleton<AgentRegistrationService>();
-builder.Services.AddHostedService<Worker>();
-
+RegisterServices(builder);
 var host = builder.Build();
 var logger = host.Services.GetRequiredService<ILogger<Program>>();
 var options = host.Services.GetRequiredService<IOptions<AgentOptions>>().Value;
@@ -96,10 +74,7 @@ if (!isOnlyInstance)
 
 if (args.Contains("--unpair"))
 {
-    store.Delete();
-    host.Services.GetRequiredService<ResultReporter>().Clear();
-    logger.LogInformation("Stored device credentials were removed.");
-    return 0;
+    return RunUnpairMode(store, host.Services.GetRequiredService<ResultReporter>(), logger);
 }
 
 var pairingExit = await PairIfNeededAsync(host, builder, logger, options, store, connect, background, args);
@@ -111,6 +86,56 @@ if (pairingExit is not null)
 
 if (connect)
 {
+    return RunConnectMode(instance);
+}
+
+await host.RunAsync();
+return 0;
+
+static int RunSetupMode(string[] arguments, IConfiguration configuration) =>
+    SetupFlow.RunSetup(SetupServerUrl(arguments, configuration));
+
+static void ConfigureBackgroundLogging(HostApplicationBuilder builder)
+{
+    var dataDirectory = new AgentOptions { DataDirectory = builder.Configuration["Agent:DataDirectory"] }.ResolvedDataDirectory;
+    builder.Logging.ClearProviders();
+    builder.Logging.AddProvider(new FileLoggerProvider(Path.Combine(dataDirectory, "agent.log")));
+}
+
+static void RegisterServices(HostApplicationBuilder builder)
+{
+    builder.Services.Configure<AgentOptions>(builder.Configuration.GetSection("Agent"));
+    builder.Services.AddHttpClient<BackendClient>((services, client) =>
+        {
+            client.BaseAddress = new Uri(services.GetRequiredService<IOptions<AgentOptions>>().Value.ServerUrl.TrimEnd('/') + "/");
+            client.Timeout = TimeSpan.FromSeconds(30);
+        })
+        // A redirect would forward the device key headers to another address.
+        .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+    builder.Logging.AddFilter("System.Net.Http.HttpClient", LogLevel.Warning);
+
+    builder.Services.AddSingleton<DeviceCredentialStore>();
+    builder.Services.AddSingleton<IProcessRunner, ProcessRunner>();
+    builder.Services.AddSingleton<IScriptRunner, PowerShellExecutionService>();
+    builder.Services.AddSingleton<IVersionDetector, VersionDetector>();
+    builder.Services.AddSingleton<EnvironmentScanner>();
+    builder.Services.AddSingleton<IPreflight, Preflight>();
+    builder.Services.AddSingleton<AutomationExecutor>();
+    builder.Services.AddSingleton<ResultReporter>();
+    builder.Services.AddSingleton<AgentRegistrationService>();
+    builder.Services.AddHostedService<Worker>();
+}
+
+static int RunUnpairMode(DeviceCredentialStore store, ResultReporter reporter, ILogger logger)
+{
+    store.Delete();
+    reporter.Clear();
+    logger.LogInformation("Stored device credentials were removed.");
+    return 0;
+}
+
+static int RunConnectMode(Mutex instance)
+{
     // The background copy needs the instance lock this process holds.
     instance.Dispose();
     AgentInstaller.StartInBackground();
@@ -118,9 +143,6 @@ if (connect)
     SetupFlow.Pause();
     return 0;
 }
-
-await host.RunAsync();
-return 0;
 
 static string SetupServerUrl(string[] arguments, IConfiguration configuration)
 {
