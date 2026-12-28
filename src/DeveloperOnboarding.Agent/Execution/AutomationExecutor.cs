@@ -132,7 +132,7 @@ public class AutomationExecutor
     {
         var versions = await _detector.DetectAsync(software, cancellationToken);
         return versions.FirstOrDefault(version => VersionRules.IsSatisfied(version, required, rule))
-            ?? versions.OrderByDescending(VersionRules.Major).FirstOrDefault();
+            ?? VersionRules.BestInstalled(versions);
     }
 
     private async Task<TaskResultRequest> CloneAsync(AgentTask task, Run run, CancellationToken cancellationToken)

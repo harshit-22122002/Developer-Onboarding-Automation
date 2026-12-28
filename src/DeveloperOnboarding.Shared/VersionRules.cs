@@ -45,6 +45,31 @@ public static class VersionRules
         return parts.Count > 0 ? parts[0] : null;
     }
 
+    /// <summary>Picks the highest installed version by comparing every dotted part, so 3.12 beats 3.11.</summary>
+    public static string? BestInstalled(IEnumerable<string> versions) =>
+        versions
+            .Where(version => Parts(version).Count > 0)
+            .OrderByDescending(version => version, Comparer<string>.Create(Compare))
+            .FirstOrDefault();
+
+    public static int Compare(string? left, string? right)
+    {
+        var actual = Parts(left);
+        var required = Parts(right);
+        var length = Math.Max(actual.Count, required.Count);
+        for (var index = 0; index < length; index++)
+        {
+            var leftPart = index < actual.Count ? actual[index] : 0;
+            var rightPart = index < required.Count ? required[index] : 0;
+            if (leftPart != rightPart)
+            {
+                return leftPart.CompareTo(rightPart);
+            }
+        }
+
+        return 0;
+    }
+
     public static bool IsSatisfied(string? installed, string requiredVersion, string rule)
     {
         var actual = Parts(installed);
