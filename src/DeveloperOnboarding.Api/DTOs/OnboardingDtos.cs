@@ -125,7 +125,7 @@ public record PlanDto(
 
 public record ProjectProgressDto(int ProjectId, string Name, int Developers, int CompletedTasks, int TotalTasks);
 
-public record ActivityDto(DateTime At, string Type, string Message, string? DeveloperEmail, int? TaskId);
+public record ActivityDto(DateTime At, string Type, string Message, string? DeveloperEmail, int? TaskId, string? Result = null);
 
 public record AdminDashboardDto(
     int TotalDevelopers,

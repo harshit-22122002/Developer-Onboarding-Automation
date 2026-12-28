@@ -9,7 +9,6 @@ namespace DeveloperOnboarding.Agent.Execution;
 public class AutomationExecutor
 {
     private const string LatestDotNetMajor = "10";
-    private const int NodeLtsMajor = 26;
 
     private readonly IScriptRunner _scripts;
     private readonly IVersionDetector _detector;
@@ -48,16 +47,11 @@ public class AutomationExecutor
 
         try
         {
-            if (_preflight is not null && await _preflight.CheckAsync(task, cancellationToken) is { } problem)
-            {
-                return run.Failed(problem);
-            }
-
             return task.ActionType switch
             {
                 TaskActions.InstallSoftware or TaskActions.UpdateSoftware => await InstallAsync(task, run, cancellationToken),
-                TaskActions.CloneRepository => await CloneAsync(task, run, cancellationToken),
-                TaskActions.InstallDependencies => await InstallDependenciesAsync(task, run, cancellationToken),
+                TaskActions.CloneRepository => await AfterPreflightAsync(task, run, cancellationToken, () => CloneAsync(task, run, cancellationToken)),
+                TaskActions.InstallDependencies => await AfterPreflightAsync(task, run, cancellationToken, () => InstallDependenciesAsync(task, run, cancellationToken)),
                 TaskActions.ConfigureSetting => Complete(run, await _scripts.RunAsync(AgentScript.SetSetting,
                     new Dictionary<string, string> { ["Key"] = task.SettingKey! }, cancellationToken)),
                 TaskActions.WriteEnvFile => await WriteEnvFileAsync(task, run, cancellationToken),
@@ -92,6 +86,11 @@ public class AutomationExecutor
         {
             run.Log($"{software.Name} {existing} already satisfies the requirement.");
             return run.Result(TaskStates.Completed, detectedVersion: existing);
+        }
+
+        if (await PreflightProblemAsync(task, cancellationToken) is { } problem)
+        {
+            return run.Failed(problem);
         }
 
         if (!software.SideBySide && rule == VersionRules.Exact && VersionRules.IsNewer(existing, required))
@@ -176,7 +175,7 @@ public class AutomationExecutor
                 major = majors.Where(item => item > major).DefaultIfEmpty(major.Value).Min();
             }
 
-            if (software.Key == SoftwareCatalog.NodeJs && major >= NodeLtsMajor)
+            if (software.Key == SoftwareCatalog.NodeJs && major >= SoftwareCatalog.NodeLtsMajor)
             {
                 return software.WingetId;
             }
@@ -204,7 +203,21 @@ public class AutomationExecutor
 
     private static string? Best(IReadOnlyList<string> versions, string required, string rule) =>
         versions.FirstOrDefault(version => VersionRules.IsSatisfied(version, required, rule))
-        ?? versions.OrderByDescending(VersionRules.Major).FirstOrDefault();
+        ?? VersionRules.BestInstalled(versions);
+
+    private async Task<TaskResultRequest> AfterPreflightAsync(AgentTask task, Run run, CancellationToken cancellationToken,
+        Func<Task<TaskResultRequest>> work)
+    {
+        if (await PreflightProblemAsync(task, cancellationToken) is { } problem)
+        {
+            return run.Failed(problem);
+        }
+
+        return await work();
+    }
+
+    private Task<string?> PreflightProblemAsync(AgentTask task, CancellationToken cancellationToken) =>
+        _preflight is null ? Task.FromResult<string?>(null) : _preflight.CheckAsync(task, cancellationToken);
 
     private async Task<TaskResultRequest> CloneAsync(AgentTask task, Run run, CancellationToken cancellationToken)
     {

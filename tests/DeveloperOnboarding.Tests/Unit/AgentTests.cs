@@ -186,6 +186,13 @@ public class AgentTests
             Assert.Equal(new[] { "# local", "PORT=3000", "KEEP=yes", "GREETING='hello world'" }, File.ReadAllLines(envPath));
             Assert.DoesNotContain("hello world", result.Output);
             Assert.Contains("/.env", File.ReadAllLines(Path.Combine(repository, ".git", "info", "exclude")));
+
+            EnvFile.Write(repository, [new EnvVariable("TOKEN", "it's C:\\temp")]);
+            Assert.Contains("TOKEN=\"it's C:\\temp\"", File.ReadAllLines(envPath));
+
+            File.WriteAllLines(envPath, ["KEY=\"line1", "NAME=keep", "line2\"", "PORT=1"]);
+            EnvFile.Write(repository, [new EnvVariable("KEY", "replaced")]);
+            Assert.Equal(["KEY=replaced", "PORT=1"], File.ReadAllLines(envPath));
         }
         finally
         {

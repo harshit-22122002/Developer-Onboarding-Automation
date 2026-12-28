@@ -24,7 +24,7 @@ public static class PlanBuilder
                 .ToList();
             var matching = installed.FirstOrDefault(version =>
                 VersionRules.IsSatisfied(version, requirement.RequiredVersion, requirement.VersionRule));
-            var current = matching ?? installed.OrderByDescending(VersionRules.Major).FirstOrDefault();
+            var current = matching ?? VersionRules.BestInstalled(installed);
             var unknown = scan.InstalledSoftware.Any(item => item.SoftwareKey == requirement.SoftwareKey && item.Status == SoftwareStatuses.Unknown);
 
             var (status, recommendation) = matching is not null

@@ -128,7 +128,7 @@ The API package includes the React app, so one site serves both. Development set
 | `Seed__AdminEmail`, `Seed__AdminPassword` | First start only. The password must satisfy the password rule. |
 | `Registration__AllowedEmailDomains__0` | Company domain allowed to self-register, for example `yourcompany.com`. Empty disables self-registration. The address is not verified. |
 | `Gemini__ApiKey` | Optional. |
-| `DataProtection__KeysPath` | Persistent, private folder for the keys that encrypt project environment variables. Without it the keys live in the service account's profile. If they are lost, the values must be entered again. |
+| `DataProtection__KeysPath` | Persistent, private folder for the keys that encrypt project environment variables. The keys are protected with Windows DPAPI for the account that runs the API. Without this setting the keys live in that account's profile. If they are lost, the values must be entered again. |
 | `ForwardedHeaders__KnownProxies__0` | IP address of a reverse proxy that is not on the same machine. |
 | `Cors__Origins__0` | Only if the website is hosted on a different origin. |
 | `Onboarding__MaxFailedLogins`, `Onboarding__LockoutMinutes` | Account lockout. Default 5 attempts and 15 minutes. |
