@@ -20,6 +20,9 @@ public class EmailOptions
     public int PollSeconds { get; set; } = 3;
     public int MaxAttempts { get; set; } = 6;
     public int RetentionDays { get; set; } = 90;
+
+    /// <summary>Whether emails with links back to the dashboard can be sent.</summary>
+    public bool CanSendLinks => Enabled && AppUrl.Length > 0;
 }
 
 public record EmailDetail(string Label, string Value);
@@ -47,4 +50,7 @@ public static class EmailKinds
     public const string PlanOutdated = "PlanOutdated";
     public const string TaskFailed = "TaskFailed";
     public const string OnboardingCompleted = "OnboardingCompleted";
+    public const string PasswordResetLink = "PasswordResetLink";
+    public const string EmailVerification = "EmailVerification";
+    public const string Invitation = "Invitation";
 }

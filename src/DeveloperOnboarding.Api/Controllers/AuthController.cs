@@ -1,4 +1,5 @@
 using DeveloperOnboarding.Api.DTOs;
+using DeveloperOnboarding.Api.Security;
 using DeveloperOnboarding.Api.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -11,11 +12,15 @@ namespace DeveloperOnboarding.Api.Controllers;
 public class AuthController : ControllerBase
 {
     private readonly AuthService _authService;
+    private readonly AccountLinkService _links;
+    private readonly SessionService _sessions;
     private readonly CurrentUser _currentUser;
 
-    public AuthController(AuthService authService, CurrentUser currentUser)
+    public AuthController(AuthService authService, AccountLinkService links, SessionService sessions, CurrentUser currentUser)
     {
         _authService = authService;
+        _links = links;
+        _sessions = sessions;
         _currentUser = currentUser;
     }
 
@@ -23,7 +28,7 @@ public class AuthController : ControllerBase
     [EnableRateLimiting(RateLimits.Credentials)]
     [HttpPost("register")]
     public async Task<ActionResult<AuthResponse>> Register(RegisterRequest request) =>
-        Ok(await _authService.RegisterDeveloperAsync(request));
+        Ok(SessionCookie.Issue(HttpContext, await _authService.RegisterDeveloperAsync(request)));
 
     [AllowAnonymous]
     [HttpGet("registration")]
@@ -35,7 +40,7 @@ public class AuthController : ControllerBase
     public async Task<ActionResult<AuthResponse>> Login(LoginRequest request)
     {
         var response = await _authService.LoginAsync(request);
-        return response is null ? Unauthorized(new { message = "Invalid email or password." }) : Ok(response);
+        return response is null ? Unauthorized(new { message = "Invalid email or password." }) : Ok(SessionCookie.Issue(HttpContext, response));
     }
 
     [HttpGet("me")]
@@ -49,12 +54,63 @@ public class AuthController : ControllerBase
     [HttpPost("change-password")]
     public async Task<IActionResult> ChangePassword(ChangePasswordRequest request)
     {
-        var session = await _authService.ChangePasswordAsync(_currentUser.UserId, request);
+        var session = SessionCookie.Issue(HttpContext, await _authService.ChangePasswordAsync(_currentUser.UserId, request));
         return Ok(new { message = "Password changed. Other sessions were signed out.", session });
     }
 
+    [AllowAnonymous]
     [HttpPost("logout")]
-    public IActionResult Logout() => Ok(new { message = "Signed out." });
+    public async Task<IActionResult> Logout()
+    {
+        await _sessions.RevokeAsync(User);
+        SessionCookie.Clear(HttpContext);
+        return Ok(new { message = "Signed out." });
+    }
+
+    [AllowAnonymous]
+    [EnableRateLimiting(RateLimits.Credentials)]
+    [HttpPost("forgot-password")]
+    public async Task<IActionResult> ForgotPassword(EmailRequest request)
+    {
+        await _links.RequestPasswordResetAsync(request.Email);
+        return Ok(new { message = "If an account uses this email address, a reset link is on its way." });
+    }
+
+    [AllowAnonymous]
+    [EnableRateLimiting(RateLimits.Credentials)]
+    [HttpPost("reset-password")]
+    public async Task<IActionResult> ResetPassword(SetPasswordRequest request)
+    {
+        await _links.ResetPasswordAsync(request);
+        return Ok(new { message = "Your password was changed. Sign in with the new password." });
+    }
+
+    [AllowAnonymous]
+    [EnableRateLimiting(RateLimits.Credentials)]
+    [HttpPost("accept-invitation")]
+    public async Task<IActionResult> AcceptInvitation(SetPasswordRequest request)
+    {
+        await _links.AcceptInvitationAsync(request);
+        return Ok(new { message = "Your account is ready. Sign in with your new password." });
+    }
+
+    [AllowAnonymous]
+    [EnableRateLimiting(RateLimits.Credentials)]
+    [HttpPost("verify-email")]
+    public async Task<IActionResult> VerifyEmail(AccountLinkRequest request)
+    {
+        await _links.VerifyEmailAsync(request.Token);
+        return Ok(new { message = "Your email address is verified. You can sign in now." });
+    }
+
+    [AllowAnonymous]
+    [EnableRateLimiting(RateLimits.Credentials)]
+    [HttpPost("resend-verification")]
+    public async Task<IActionResult> ResendVerification(EmailRequest request)
+    {
+        await _links.ResendVerificationAsync(request.Email);
+        return Ok(new { message = "If this address still needs verification, a new link is on its way." });
+    }
 }
 
 public static class RateLimits

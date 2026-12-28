@@ -68,15 +68,16 @@ Install the mailer once with `npm install` in the `mailer` folder. In Developmen
 
 | Event | Recipient |
 | --- | --- |
-| Developer account created | Developer, and their manager if one is set |
-| Self-registration | Developer and administrators |
+| Developer account created | Developer (welcome or invitation), and their manager if one is set |
+| Self-registration | Developer (email verification) and administrators |
+| Forgot password | Account owner |
 | Project assigned or removed | Developer |
 | Password changed or reset, email changed, account locked, deactivated or reactivated | Account owner (both addresses for an email change) |
 | Computer connected or disconnected | Developer |
 | Setup plan outdated or task failed | Developer |
 | Onboarding completed | Developer, manager and administrators |
 
-Emails are queued in the database with the change that caused them and retried after temporary failures. They never contain passwords or keys. Administrators can inspect them and retry failed ones on the **Emails** page.
+Emails are queued in the database with the change that caused them and retried after temporary failures. They never contain passwords or keys. One-time account links are encrypted while queued, hidden from the Emails page and removed after delivery. Administrators can inspect them and retry failed ones on the **Emails** page.
 
 ## Connect the Local Agent
 
@@ -117,7 +118,6 @@ dotnet run --project src/DeveloperOnboarding.Agent -- --Agent:DryRun=false
 - Replacing a newer Node.js with an older one (for example 22 to 20) is not automated: its installer refuses. The plan says so and the task fails with that reason; uninstall the newer version first.
 - Python versions are installed side by side and found through the `py` launcher.
 - The agent runs as a console application; it is not packaged as a Windows service or installer.
-- Sign out removes the token in the browser; an issued JWT stays valid until it expires unless the password or email changes or the account is deactivated.
 - The supported version range of each tool is listed in `SoftwareCatalog` and needs updating as new major versions are released.
 
 ## Tests
@@ -144,7 +144,9 @@ The API package includes the React app, so one site serves both. Development set
 | `ConnectionStrings__DefaultConnection` | SQL Server. Migrations run at startup, so the account needs schema rights. |
 | `Jwt__Key` | Token signing key, 32 bytes or more. The API will not start without it. |
 | `Seed__AdminEmail`, `Seed__AdminPassword` | First start only. The password must satisfy the password rule. |
-| `Registration__AllowedEmailDomains__0` | Company domain allowed to self-register, for example `yourcompany.com`. Empty disables self-registration. The address is not verified. |
+| `Registration__AllowedEmailDomains__0` | Company domain allowed to self-register, for example `yourcompany.com`. Empty disables self-registration. |
+| `Accounts__RequireEmailVerification` | Self-registered developers verify their email before signing in. Default `true`; skipped when email links are unavailable. |
+| `Accounts__RequirePasswordChange` | Passwords set by an administrator must be replaced at the next sign-in. Default `true`. |
 | `Gemini__ApiKey` | Optional. |
 | `DataProtection__KeysPath` | Persistent, private folder for the keys that encrypt project environment variables. Without it the keys live in the service account's profile. If they are lost, the values must be entered again. |
 | `ForwardedHeaders__KnownProxies__0` | IP address of a reverse proxy that is not on the same machine. |
@@ -159,11 +161,13 @@ The API package includes the React app, so one site serves both. Development set
 
 Demo accounts and projects are seeded only in Development. Serve everything over HTTPS, either at the reverse proxy or with a Kestrel certificate. `GET /api/health` returns 503 when the database is unreachable. Set `Agent:ServerUrl` in the agent's `appsettings.json` to the HTTPS address.
 
-Passwords need at least 8 characters with an upper-case letter, a lower-case letter, a number and a symbol. Signed-in users change theirs on the **Account** page, opened from their name at the bottom of the sidebar.
+Passwords need at least 8 characters with an upper-case letter, a lower-case letter, a number and a symbol. Signed-in users change theirs on the **Account** page, opened from their name at the bottom of the sidebar. With `Email__AppUrl` set, users can reset a forgotten password by email and administrators can invite developers to choose their own password.
+
+The dashboard keeps its session in an HttpOnly cookie. API clients can still use the bearer token from `POST /api/auth/login`. Signing out revokes that session.
 
 ### Not yet covered
 
-HTTPS certificate and hosting setup, CI/CD, backups, file or central logging, token revocation on sign-out, list pagination, and an installer or Windows service for the agent.
+HTTPS certificate and hosting setup, CI/CD, backups, file or central logging, list pagination, and an installer or Windows service for the agent.
 
 ## Design artifacts
 

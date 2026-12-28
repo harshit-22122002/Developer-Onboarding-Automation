@@ -1,4 +1,12 @@
-import { clearEndedSession, clearSession, getSession, getToken, saveEndedSession, saveSession } from './session'
+import {
+  clearEndedSession,
+  clearSession,
+  getSession,
+  getSessionMarker,
+  saveEndedSession,
+  saveSession,
+  startNewSession,
+} from './session'
 import type { CurrentUser, RegisterPayload, Session } from './types'
 
 const REQUEST_TIMEOUT_MS = 90_000
@@ -53,12 +61,17 @@ function readFieldErrors(data: ErrorBody): Record<string, string> {
   return fields
 }
 
-async function request(path: string, options: RequestInit, token: string | null): Promise<Response> {
+async function request(path: string, options: RequestInit): Promise<Response> {
   const headers = new Headers(options.headers)
   if (!headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
-  if (token) headers.set('Authorization', `Bearer ${token}`)
+  headers.set('X-Dashboard-Session', '1')
   try {
-    return await fetch(path, { ...options, headers, signal: options.signal ?? AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
+    return await fetch(path, {
+      ...options,
+      headers,
+      credentials: 'same-origin',
+      signal: options.signal ?? AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    })
   } catch (err) {
     if (err instanceof DOMException && err.name === 'TimeoutError') {
       throw new ApiError('The server took too long to respond. Try again.', 0)
@@ -67,15 +80,15 @@ async function request(path: string, options: RequestInit, token: string | null)
   }
 }
 
-function endSession(path: string, body: ErrorBody, token: string | null): never {
+function endSession(path: string, body: ErrorBody, marker: string | null): never {
   const message =
     body.message && body.message !== 'Authentication is required.'
       ? body.message
       : 'Your session has expired. Sign in again.'
-  // A request sent with an older token must not end the session that replaced it.
-  if (token && getToken() !== token) throw new ApiError(message, 401)
+  // A request sent for an older session must not end the session that replaced it.
+  if (marker && getSessionMarker() !== marker) throw new ApiError(message, 401)
   const signingOut = path === SIGN_OUT_PATH
-  if (token && !signingOut) {
+  if (marker && !signingOut) {
     saveEndedSession({
       message,
       path: window.location.pathname + window.location.search,
@@ -88,12 +101,12 @@ function endSession(path: string, body: ErrorBody, token: string | null): never 
 }
 
 export async function api<T = unknown>(path: string, options: RequestInit = {}): Promise<T> {
-  const token = getToken()
-  const response = await request(path, options, token)
+  const marker = getSessionMarker()
+  const response = await request(path, options)
   const data: unknown = await response.json().catch(() => ({}))
   const body = (data ?? {}) as ErrorBody
 
-  if (response.status === 401 && !SIGN_IN_PATHS.includes(path)) endSession(path, body, token)
+  if (response.status === 401 && !SIGN_IN_PATHS.includes(path)) endSession(path, body, marker)
   if (!response.ok) throw new ApiError(readError(body, response.status), response.status, readFieldErrors(body))
   return data as T
 }
@@ -104,7 +117,7 @@ export function send<T = unknown>(path: string, method: 'POST' | 'PUT' | 'DELETE
 
 async function startSession(path: string, credentials: unknown): Promise<Session> {
   const session = await send<Session>(path, 'POST', credentials)
-  saveSession(session)
+  if (!session.verificationRequired) startNewSession(session)
   return session
 }
 
@@ -118,14 +131,13 @@ export function registerDeveloper(payload: RegisterPayload): Promise<Session> {
 
 export async function fetchCurrentUser(): Promise<Session> {
   const user = await api<CurrentUser>('/api/auth/me')
-  const session: Session = { ...user, token: getToken() ?? '' }
-  saveSession(session)
-  return session
+  saveSession(user)
+  return user
 }
 
 export async function logout(): Promise<void> {
   try {
-    if (getToken()) await send(SIGN_OUT_PATH, 'POST')
+    if (getSessionMarker()) await send(SIGN_OUT_PATH, 'POST')
   } catch {
     // Signing out of this browser works even when the server cannot be reached.
   } finally {

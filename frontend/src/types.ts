@@ -2,15 +2,17 @@
 
 export type Role = 'Admin' | 'Developer'
 
+/** The sign-in token itself stays in an HttpOnly cookie. */
 export interface Session {
-  token: string
   email: string
   role: Role
   userId: number
   developerId: number | null
+  mustChangePassword?: boolean
+  verificationRequired?: boolean
 }
 
-export type CurrentUser = Omit<Session, 'token'> & { isActive: boolean }
+export type CurrentUser = Session & { isActive: boolean }
 
 export interface RegisterPayload {
   fullName?: string
@@ -38,6 +40,7 @@ export interface Developer {
   revision: number
   warnings?: string[] | null
   profile?: DeveloperProfile | null
+  accountState?: 'Ready' | 'Invited' | 'Unverified' | 'TemporaryPassword'
 }
 
 export interface DeveloperProfile {
@@ -151,6 +154,7 @@ export interface VersionRange {
 export interface RegistrationOptions {
   enabled: boolean
   allowedDomains: string[]
+  emailLinks: boolean
 }
 
 export interface Catalog {

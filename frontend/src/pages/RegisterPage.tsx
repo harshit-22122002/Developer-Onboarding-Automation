@@ -8,12 +8,14 @@ import type { RegistrationOptions } from '../types'
 import { PasswordRules } from '../ui'
 import { useAction, useApi } from '../hooks'
 import { check, companyEmail, email, maxLength, password, personName, singleLine } from '../validation'
-import { AuthLayout } from './LoginPage'
+import { ResendVerification } from './AccountLinkPages'
+import { AuthLayout } from './AuthLayout'
 
 export default function RegisterPage() {
   const navigate = useNavigate()
   const { register } = useAuth()
   const [form, setForm] = useState({ fullName: '', email: '', password: '', confirmPassword: '' })
+  const [pendingEmail, setPendingEmail] = useState('')
   const action = useAction()
   const options = useApi<RegistrationOptions>('/api/auth/registration')
   const domains = options.data?.allowedDomains ?? []
@@ -39,7 +41,25 @@ export default function RegisterPage() {
     const result = await action.run(() =>
       register({ fullName: form.fullName.trim(), email: form.email.trim(), password: form.password }),
     )
-    if (result) navigate(landingPath(result.value), { replace: true })
+    if (result?.value.verificationRequired) setPendingEmail(result.value.email)
+    else if (result) navigate(landingPath(result.value), { replace: true })
+  }
+
+  if (pendingEmail) {
+    return (
+      <AuthLayout>
+        <div className="auth-form">
+          <h1>Check your email</h1>
+          <p className="muted" role="status">
+            We sent a verification link to {pendingEmail}. Open it to finish creating your account.
+          </p>
+          <ResendVerification address={pendingEmail} />
+          <Link className="button primary block" to="/">
+            Go to sign in
+          </Link>
+        </div>
+      </AuthLayout>
+    )
   }
 
   if (options.data?.enabled === false) {

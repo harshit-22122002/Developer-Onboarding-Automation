@@ -28,6 +28,13 @@ public class User
     public int SessionVersion { get; set; }
     public int FailedLoginCount { get; set; }
     public DateTime? LockedUntil { get; set; }
+    public bool EmailVerified { get; set; } = true;
+
+    /// <summary>Set when an administrator chose the password; the owner must replace it before doing anything else.</summary>
+    public bool MustChangePassword { get; set; }
+
+    /// <summary>True until an invited developer has chosen a password.</summary>
+    public bool InvitationPending { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public Role Role { get; set; } = null!;
     public Developer? Developer { get; set; }
@@ -314,6 +321,9 @@ public class EmailNotification
     public string Recipient { get; set; } = string.Empty;
     public string Subject { get; set; } = string.Empty;
     public string Content { get; set; } = string.Empty;
+
+    /// <summary>Encrypted one-time link, added only while the email is delivered.</summary>
+    public string? ProtectedLink { get; set; }
     public string Status { get; set; } = Pending;
     public int Attempts { get; set; }
     public string? LastError { get; set; }

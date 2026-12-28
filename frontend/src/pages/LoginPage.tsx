@@ -1,44 +1,14 @@
 import { useState } from 'react'
-import type { ReactNode, SubmitEvent } from 'react'
+import type { SubmitEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { endedSession, landingPath } from '../session'
 import { useAuth } from '../auth'
 import { TextField, useValidation } from '../forms'
-import { Icon } from '../icons'
-import { Brand } from '../Layout'
 import type { RegistrationOptions } from '../types'
 import { useAction, useApi } from '../hooks'
 import { email, required } from '../validation'
-
-export function AuthLayout({ children }: { children: ReactNode }) {
-  return (
-    <main className="auth">
-      <section className="auth-hero">
-        <Brand />
-        <div>
-          <h2>From new laptop to first commit, faster.</h2>
-          <p className="lead">
-            Scan your computer, review an AI-explained setup plan and install exactly what your project needs.
-          </p>
-          <ul className="glass">
-            {['Required software installed', 'Project repository cloned', 'Environment variables in place'].map(
-              (item) => (
-                <li key={item}>
-                  <span className="ok">
-                    <Icon name="check" small />
-                  </span>
-                  {item}
-                </li>
-              ),
-            )}
-          </ul>
-        </div>
-        <span className="small foot">Developer Onboarding Automation</span>
-      </section>
-      <section className="auth-side">{children}</section>
-    </main>
-  )
-}
+import { ResendVerification } from './AccountLinkPages'
+import { AuthLayout } from './AuthLayout'
 
 export default function LoginPage() {
   const navigate = useNavigate()
@@ -84,6 +54,7 @@ export default function LoginPage() {
             {action.error}
           </p>
         ) : null}
+        {action.fields.verification ? <ResendVerification address={form.email.trim()} /> : null}
         <TextField
           label="Work email"
           binding={validation.field('email')}
@@ -99,6 +70,11 @@ export default function LoginPage() {
           placeholder="Enter your password"
           autoComplete="current-password"
         />
+        {registration.data?.emailLinks ? (
+          <p className="small auth-link">
+            <Link to="/forgot-password">Forgot password?</Link>
+          </p>
+        ) : null}
         <button type="submit" className="primary block" disabled={action.busy}>
           {action.busy ? 'Signing in...' : 'Sign in'}
         </button>

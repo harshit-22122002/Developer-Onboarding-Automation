@@ -28,6 +28,8 @@ public class AppDbContext : DbContext
     public DbSet<TaskApproval> TaskApprovals => Set<TaskApproval>();
     public DbSet<TaskExecutionLog> TaskExecutionLogs => Set<TaskExecutionLog>();
     public DbSet<EmailNotification> EmailNotifications => Set<EmailNotification>();
+    public DbSet<AccountToken> AccountTokens => Set<AccountToken>();
+    public DbSet<RevokedSession> RevokedSessions => Set<RevokedSession>();
 
     /// <summary>SQL Server drops the DateTime kind; every stored timestamp is UTC.</summary>
     private sealed class UtcDateTimeConverter : ValueConverter<DateTime, DateTime>
@@ -226,6 +228,24 @@ public class AppDbContext : DbContext
             entity.Property(item => item.Status).HasMaxLength(20);
             entity.Property(item => item.LastError).HasMaxLength(400);
             entity.HasIndex(item => new { item.Status, item.NextAttemptAt });
+        });
+
+        model.Entity<AccountToken>(entity =>
+        {
+            entity.HasKey(item => item.AccountTokenId);
+            entity.Property(item => item.Purpose).HasMaxLength(30);
+            entity.Property(item => item.TokenHash).HasMaxLength(64);
+            entity.Property(item => item.Email).HasMaxLength(256);
+            entity.HasIndex(item => item.TokenHash).IsUnique();
+            entity.Property(item => item.UsedAt).IsConcurrencyToken();
+            entity.HasOne(item => item.User).WithMany().HasForeignKey(item => item.UserId);
+        });
+
+        model.Entity<RevokedSession>(entity =>
+        {
+            entity.HasKey(item => item.SessionId);
+            entity.Property(item => item.SessionId).HasMaxLength(64);
+            entity.HasIndex(item => item.ExpiresAt);
         });
     }
 }

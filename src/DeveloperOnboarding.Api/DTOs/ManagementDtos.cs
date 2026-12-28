@@ -19,7 +19,16 @@ public record DeveloperDto(
     List<ProjectRef> Projects,
     int Revision = 0,
     List<string>? Warnings = null,
-    DeveloperProfileDto? Profile = null);
+    DeveloperProfileDto? Profile = null,
+    string AccountState = AccountStates.Ready);
+
+public static class AccountStates
+{
+    public const string Ready = "Ready";
+    public const string Invited = "Invited";
+    public const string Unverified = "Unverified";
+    public const string TemporaryPassword = "TemporaryPassword";
+}
 
 public record DeveloperProfileDto(
     string PhoneNumber,
@@ -82,8 +91,12 @@ public class CreateDeveloperRequest : DeveloperProfileRequest
     [Required(ErrorMessage = FieldMessages.EmailRequired), ValidEmail, StringLength(256, ErrorMessage = FieldMessages.EmailLength)]
     public string Email { get; set; } = string.Empty;
 
-    [Required(ErrorMessage = "Enter a password."), StringLength(100, MinimumLength = 8, ErrorMessage = FieldMessages.PasswordLength)]
-    public string Password { get; set; } = string.Empty;
+    /// <summary>Required unless an invitation is sent.</summary>
+    [StringLength(100, MinimumLength = 8, ErrorMessage = FieldMessages.PasswordLength)]
+    public string? Password { get; set; }
+
+    /// <summary>Emails the developer a link to choose their own password.</summary>
+    public bool SendInvitation { get; set; }
 
     [Required(ErrorMessage = "Enter the developer's full name."), SingleLine, PersonName, StringLength(150, ErrorMessage = FieldMessages.FullNameLength)]
     public string? FullName { get; set; }

@@ -35,6 +35,13 @@ public class DevelopersController : ControllerBase
     public async Task<ActionResult<DeveloperDto>> Update(int id, UpdateDeveloperRequest request) =>
         Ok(await _developers.UpdateAsync(id, request));
 
+    [HttpPost("{id:int}/invitation")]
+    public async Task<IActionResult> ResendInvitation(int id, [FromServices] AccountLinkService links)
+    {
+        await links.ResendInvitationAsync(id);
+        return Ok(new { message = "A new invitation is on its way." });
+    }
+
     [HttpDelete("{id:int}")]
     public async Task<IActionResult> Delete(int id) => Ok(new { message = await _developers.DeleteAsync(id) });
 }

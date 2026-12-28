@@ -9,6 +9,8 @@ namespace DeveloperOnboarding.Api.Services;
 public class JwtTokenService
 {
     public const string SessionVersionClaim = "sessionVersion";
+    public const string SessionIdClaim = "sessionId";
+    public static readonly TimeSpan Lifetime = TimeSpan.FromHours(8);
 
     private readonly IConfiguration _configuration;
 
@@ -33,7 +35,8 @@ public class JwtTokenService
             new(ClaimTypes.Role, user.Role.RoleName),
             new(ClaimTypes.NameIdentifier, user.UserId.ToString()),
             new(ClaimTypes.Email, user.Email),
-            new(SessionVersionClaim, user.SessionVersion.ToString())
+            new(SessionVersionClaim, user.SessionVersion.ToString()),
+            new(SessionIdClaim, Guid.NewGuid().ToString("N"))
         };
 
         if (user.Developer is not null)
@@ -45,7 +48,7 @@ public class JwtTokenService
             issuer,
             audience,
             claims,
-            expires: DateTime.UtcNow.AddHours(8),
+            expires: DateTime.UtcNow + Lifetime,
             signingCredentials: credentials);
 
         return new JwtSecurityTokenHandler().WriteToken(token);

@@ -24,6 +24,9 @@ const KINDS: Record<string, string> = {
   PlanOutdated: 'Plan outdated',
   TaskFailed: 'Task failed',
   OnboardingCompleted: 'Onboarding completed',
+  PasswordResetLink: 'Password reset link',
+  EmailVerification: 'Email verification',
+  Invitation: 'Invitation',
 }
 
 const kindOf = (kind: string) => KINDS[kind] ?? kind

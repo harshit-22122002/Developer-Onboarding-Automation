@@ -20,6 +20,7 @@ public class DeveloperService
     private readonly IRepository<OnboardingTask> _tasks;
     private readonly ProjectChangeService _changes;
     private readonly NotificationService _notifications;
+    private readonly AccountLinkService _links;
     private readonly ILogger<DeveloperService> _logger;
     private readonly PasswordHasher<User> _passwordHasher = new();
 
@@ -32,6 +33,7 @@ public class DeveloperService
         IRepository<OnboardingTask> tasks,
         ProjectChangeService changes,
         NotificationService notifications,
+        AccountLinkService links,
         ILogger<DeveloperService> logger)
     {
         _developers = developers;
@@ -42,6 +44,7 @@ public class DeveloperService
         _tasks = tasks;
         _changes = changes;
         _notifications = notifications;
+        _links = links;
         _logger = logger;
     }
 
@@ -54,6 +57,12 @@ public class DeveloperService
     public async Task<User> RegisterAsync(RegisterRequest request)
     {
         var user = await CreateAccountAsync(request.Email, request.Password, request.FullName, null);
+        if (_links.VerifiesEmail)
+        {
+            user.EmailVerified = false;
+            await _links.IssueAsync(user, AccountToken.EmailVerification);
+        }
+
         await _notifications.DeveloperRegisteredAsync(user);
         return await SaveAccountAsync(user);
     }
@@ -67,13 +76,35 @@ public class DeveloperService
             throw AppException.Invalid("projectIds", "One or more projects do not exist.");
         }
 
-        var user = await CreateAccountAsync(request.Email, request.Password, request.FullName, request.EmployeeCode);
+        var user = await CreateAccountAsync(request.Email, ChooseInitialPassword(request), request.FullName, request.EmployeeCode);
         var developer = user.Developer!;
         developer.DeveloperProjects = projectIds.Select(projectId => new DeveloperProject { ProjectId = projectId }).ToList();
         DeveloperProfile.Apply(developer, request, user.Email);
+        if (request.SendInvitation)
+        {
+            user.InvitationPending = true;
+            await _links.IssueAsync(user, AccountToken.Invitation);
+        }
+        else
+        {
+            user.MustChangePassword = _links.RequiresPasswordChange;
+        }
+
         await _notifications.DeveloperCreatedAsync(user, projectIds);
         await SaveAccountAsync(user);
         return await GetAsync(developer.DeveloperId) with { Warnings = await _changes.ConflictsAsync(projectIds) };
+    }
+
+    private string ChooseInitialPassword(CreateDeveloperRequest request)
+    {
+        if (request.SendInvitation)
+        {
+            _links.EnsureCanSendLinks();
+            // Nobody knows this password; the developer chooses their own through the invitation.
+            return $"Aa1#{SecretHasher.NewDeviceKey()}";
+        }
+
+        return string.IsNullOrEmpty(request.Password) ? throw AppException.Invalid("password", "Enter a password.") : request.Password;
     }
 
     private async Task<User> CreateAccountAsync(string email, string password, string? fullName, string? employeeCode)
@@ -160,6 +191,7 @@ public class DeveloperService
         developer.EmployeeCode = code;
         developer.Revision = revision;
         UpdateCredentials(developer.User, email, request);
+        await RefreshLinksAsync(developer.User, previousEmail, request);
         await ApplyStatusAsync(developer, request.IsActive);
         NotifyChanges(developer, previousEmail, previousManager, wasActive, request);
 
@@ -182,6 +214,33 @@ public class DeveloperService
             user.PasswordHash = _passwordHasher.HashPassword(user, request.NewPassword!);
             user.FailedLoginCount = 0;
             user.LockedUntil = null;
+            user.MustChangePassword = _links.RequiresPasswordChange;
+            user.InvitationPending = false;
+            user.EmailVerified = true;
+        }
+    }
+
+    private async Task RefreshLinksAsync(User user, string previousEmail, UpdateDeveloperRequest request)
+    {
+        var emailChanged = previousEmail != user.Email;
+        if (!emailChanged && string.IsNullOrEmpty(request.NewPassword) && request.IsActive)
+        {
+            return;
+        }
+
+        await _links.CancelAllAsync(user.UserId);
+        if (!emailChanged || !request.IsActive || !_links.CanSendLinks)
+        {
+            return;
+        }
+
+        if (user.InvitationPending)
+        {
+            await _links.IssueAsync(user, AccountToken.Invitation);
+        }
+        else if (!user.EmailVerified)
+        {
+            await _links.IssueAsync(user, AccountToken.EmailVerification);
         }
     }
 
@@ -298,7 +357,11 @@ public class DeveloperService
                 developer.Revision,
                 null,
                 new DeveloperProfileDto(developer.PhoneNumber, developer.JobTitle, developer.Department, developer.Team,
-                    developer.Location, developer.EmploymentType, developer.StartDate, developer.ManagerName, developer.ManagerEmail)))
+                    developer.Location, developer.EmploymentType, developer.StartDate, developer.ManagerName, developer.ManagerEmail),
+                developer.User.InvitationPending ? AccountStates.Invited
+                    : !developer.User.EmailVerified ? AccountStates.Unverified
+                    : developer.User.MustChangePassword ? AccountStates.TemporaryPassword
+                    : AccountStates.Ready))
             .ToListAsync();
 
         var ids = rows.Select(row => row.DeveloperId).ToList();

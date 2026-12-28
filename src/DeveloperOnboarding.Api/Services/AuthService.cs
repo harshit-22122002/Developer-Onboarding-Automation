@@ -19,6 +19,7 @@ public class AuthService
     private readonly RegistrationPolicy _registration;
     private readonly OnboardingPolicy _policy;
     private readonly NotificationService _notifications;
+    private readonly AccountLinkService _links;
     private readonly PasswordHasher<User> _passwordHasher = new();
 
     public AuthService(
@@ -28,6 +29,7 @@ public class AuthService
         RegistrationPolicy registration,
         IOptions<OnboardingPolicy> policy,
         NotificationService notifications,
+        AccountLinkService links,
         ILogger<AuthService> logger)
     {
         _users = users;
@@ -36,6 +38,7 @@ public class AuthService
         _registration = registration;
         _policy = policy.Value;
         _notifications = notifications;
+        _links = links;
         _logger = logger;
     }
 
@@ -62,6 +65,8 @@ public class AuthService
         user.SessionVersion++;
         user.FailedLoginCount = 0;
         user.LockedUntil = null;
+        user.MustChangePassword = false;
+        await _links.CancelAllAsync(userId);
         _notifications.PasswordChanged(user);
         await _users.SaveAsync();
         _logger.LogInformation("Password changed for user {UserId}", userId);
@@ -73,7 +78,7 @@ public class AuthService
         var email = request.Email.Trim().ToLowerInvariant();
         var user = await FindUserAsync(item => item.Email == email);
 
-        if (user is null || !user.IsActive)
+        if (user is null || !user.IsActive || user.InvitationPending)
         {
             _logger.LogWarning("Failed sign-in attempt");
             return null;
@@ -94,6 +99,12 @@ public class AuthService
             await _users.SaveAsync();
         }
 
+        if (!user.EmailVerified)
+        {
+            throw new AppException(StatusCodes.Status403Forbidden, "Verify your email address before signing in. Check your inbox for the verification link.",
+                "verification");
+        }
+
         return ToAuthResponse(user);
     }
 
@@ -102,18 +113,21 @@ public class AuthService
     {
         _registration.Ensure(request.Email);
         var created = await _developerService.RegisterAsync(request);
-        return ToAuthResponse((await FindUserAsync(item => item.UserId == created.UserId))!);
+        var user = (await FindUserAsync(item => item.UserId == created.UserId))!;
+        return user.EmailVerified
+            ? ToAuthResponse(user)
+            : new AuthResponse(string.Empty, user.Email, user.Role.RoleName, user.UserId, user.Developer?.DeveloperId, VerificationRequired: true);
     }
 
     public RegistrationOptions GetRegistrationOptions() =>
-        new(_registration.AllowedDomains.Count > 0, _registration.AllowedDomains.ToList());
+        new(_registration.AllowedDomains.Count > 0, _registration.AllowedDomains.ToList(), _links.CanSendLinks);
 
     public async Task<CurrentUserResponse?> GetCurrentUserAsync(int userId)
     {
         var user = await FindUserAsync(item => item.UserId == userId);
         return user is null || !user.IsActive
             ? null
-            : new CurrentUserResponse(user.Email, user.Role.RoleName, user.UserId, user.Developer?.DeveloperId, user.IsActive);
+            : new CurrentUserResponse(user.Email, user.Role.RoleName, user.UserId, user.Developer?.DeveloperId, user.IsActive, user.MustChangePassword);
     }
 
     private static void EnsureNotLocked(User user)
@@ -151,5 +165,5 @@ public class AuthService
             .FirstOrDefaultAsync(predicate);
 
     private AuthResponse ToAuthResponse(User user) =>
-        new(_jwtTokenService.CreateToken(user), user.Email, user.Role.RoleName, user.UserId, user.Developer?.DeveloperId);
+        new(_jwtTokenService.CreateToken(user), user.Email, user.Role.RoleName, user.UserId, user.Developer?.DeveloperId, user.MustChangePassword);
 }

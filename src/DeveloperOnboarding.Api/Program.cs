@@ -68,6 +68,10 @@ builder.Services.AddScoped<JwtTokenService>();
 builder.Services.AddSingleton<RegistrationPolicy>();
 builder.Services.AddScoped<CurrentUser>();
 builder.Services.AddScoped<AuthService>();
+builder.Services.Configure<AccountOptions>(builder.Configuration.GetSection("Accounts"));
+builder.Services.AddScoped<AccountLinkService>();
+builder.Services.AddScoped<SessionService>();
+builder.Services.AddSingleton<SecretLinks>();
 builder.Services.AddScoped<DeveloperService>();
 builder.Services.AddScoped<ProjectAccess>();
 builder.Services.AddScoped<ProjectService>();
@@ -143,17 +147,23 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
         };
         options.Events = new JwtBearerEvents
         {
-            // Deactivated accounts lose access immediately, even with an unexpired token.
+            OnMessageReceived = context =>
+            {
+                context.Token = SessionCookie.Read(context.Request);
+                return Task.CompletedTask;
+            },
+            // Deactivated accounts and signed-out sessions lose access immediately, even with an unexpired token.
             OnTokenValidated = async context =>
             {
-                var db = context.HttpContext.RequestServices.GetRequiredService<AppDbContext>();
-                // Tokens issued before session versions existed count as version 0.
-                var claim = context.Principal?.FindFirstValue(JwtTokenService.SessionVersionClaim) ?? "0";
-                if (!int.TryParse(context.Principal?.FindFirstValue(ClaimTypes.NameIdentifier), out var userId)
-                    || !int.TryParse(claim, out var sessionVersion)
-                    || !await db.Users.AnyAsync(user => user.UserId == userId && user.IsActive && user.SessionVersion == sessionVersion))
+                var sessions = context.HttpContext.RequestServices.GetRequiredService<SessionService>();
+                var user = await sessions.FindActiveUserAsync(context.Principal);
+                if (user is null)
                 {
                     context.Fail("The session is no longer valid.");
+                }
+                else if (user.MustChangePassword)
+                {
+                    context.HttpContext.Items[PasswordChangeGate.RequiredItem] = true;
                 }
             },
             OnChallenge = async context =>
@@ -200,7 +210,7 @@ builder.Services.AddRateLimiter(options =>
 
 var corsOrigins = builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ?? Array.Empty<string>();
 builder.Services.AddCors(options =>
-    options.AddPolicy("Frontend", policy => policy.WithOrigins(corsOrigins).AllowAnyHeader().AllowAnyMethod()));
+    options.AddPolicy("Frontend", policy => policy.WithOrigins(corsOrigins).AllowAnyHeader().AllowAnyMethod().AllowCredentials()));
 
 var app = builder.Build();
 
@@ -230,6 +240,7 @@ app.UseDefaultFiles();
 app.UseStaticFiles();
 app.UseCors("Frontend");
 app.UseAuthentication();
+app.UsePasswordChangeGate();
 app.UseRateLimiter();
 app.UseAuthorization();
 app.MapControllers();

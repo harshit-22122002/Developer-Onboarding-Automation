@@ -2,7 +2,15 @@ import type { ComponentType } from 'react'
 import { Route, Routes } from 'react-router-dom'
 import { RedirectIfAuthenticated, RequireAuth } from './auth'
 import Layout from './Layout'
+import {
+  AcceptInvitationPage,
+  ForgotPasswordPage,
+  RequiredPasswordChangePage,
+  ResetPasswordPage,
+  VerifyEmailPage,
+} from './pages/AccountLinkPages'
 import AccountPage from './pages/AccountPage'
+import { PASSWORD_CHANGE_PATH } from './session'
 import AdminDashboard from './pages/AdminDashboard'
 import DeveloperDashboard from './pages/DeveloperDashboard'
 import DevelopersPage from './pages/DevelopersPage'
@@ -27,6 +35,14 @@ type RouteEntry = [path: string, component: ComponentType]
 const PUBLIC_ROUTES: RouteEntry[] = [
   ['/', LoginPage],
   ['/register', RegisterPage],
+  ['/forgot-password', ForgotPasswordPage],
+]
+
+/** Links from emails open even while someone is signed in. */
+const LINK_ROUTES: RouteEntry[] = [
+  ['/reset-password', ResetPasswordPage],
+  ['/accept-invitation', AcceptInvitationPage],
+  ['/verify-email', VerifyEmailPage],
 ]
 
 const ROLE_ROUTES: Record<Role, RouteEntry[]> = {
@@ -69,6 +85,17 @@ export default function App() {
           }
         />
       ))}
+      {LINK_ROUTES.map(([path, LinkPage]) => (
+        <Route key={path} path={path} element={<LinkPage />} />
+      ))}
+      <Route
+        path={PASSWORD_CHANGE_PATH}
+        element={
+          <RequireAuth allowPasswordChange>
+            <RequiredPasswordChangePage />
+          </RequireAuth>
+        }
+      />
       {(Object.keys(ROLE_ROUTES) as Role[]).map((role) => (
         <Route
           key={role}

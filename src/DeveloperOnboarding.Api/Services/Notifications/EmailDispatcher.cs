@@ -12,13 +12,16 @@ public class EmailDispatcher
     private readonly AppDbContext _db;
     private readonly IEmailSender _sender;
     private readonly EmailOptions _options;
+    private readonly SecretLinks _links;
     private readonly ILogger<EmailDispatcher> _logger;
 
-    public EmailDispatcher(AppDbContext db, IEmailSender sender, IOptions<EmailOptions> options, ILogger<EmailDispatcher> logger)
+    public EmailDispatcher(AppDbContext db, IEmailSender sender, IOptions<EmailOptions> options, SecretLinks links,
+        ILogger<EmailDispatcher> logger)
     {
         _db = db;
         _sender = sender;
         _options = options.Value;
+        _links = links;
         _logger = logger;
     }
 
@@ -56,7 +59,9 @@ public class EmailDispatcher
                 continue;
             }
 
-            var result = await _sender.SendAsync(email, cancellationToken);
+            var result = _links.Reveal(email)
+                ? await _sender.SendAsync(email, cancellationToken)
+                : new DeliveryResult(false, Retryable: false, Error: "The account link could not be read. Request a new one.");
             var attempts = email.Attempts + 1;
             var status = result.Delivered
                 ? result.Preview ? EmailNotification.Previewed : EmailNotification.Sent
@@ -64,7 +69,9 @@ public class EmailDispatcher
             var error = result.Delivered ? null : Shorten(result.Error ?? "Delivery failed.");
             DateTime? sentAt = result.Delivered ? DateTime.UtcNow : null;
             var next = DateTime.UtcNow + Backoff(attempts);
+            var keptLink = result.Delivered ? null : email.ProtectedLink;
             await row.ExecuteUpdateAsync(update => update
+                .SetProperty(item => item.ProtectedLink, keptLink)
                 .SetProperty(item => item.Status, status)
                 .SetProperty(item => item.LastError, error)
                 .SetProperty(item => item.SentAt, sentAt)

@@ -42,6 +42,9 @@ public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     public FakeGenerativeClient Gemini { get; } = new();
     public FakeEmailSender Mail { get; } = new();
 
+    /// <summary>Most tests sign in straight away with the password an administrator chose.</summary>
+    protected virtual bool EnforcesAccountRules => false;
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Development");
@@ -55,6 +58,8 @@ public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("RateLimiting:CredentialPermitsPerMinute", "10000");
         builder.UseSetting("RateLimiting:AnalysisPermitsPerMinute", "10000");
         builder.UseSetting("Email:Dispatch", "false");
+        builder.UseSetting("Accounts:RequireEmailVerification", EnforcesAccountRules.ToString());
+        builder.UseSetting("Accounts:RequirePasswordChange", EnforcesAccountRules.ToString());
         builder.ConfigureTestServices(services =>
         {
             services.AddSingleton<IGenerativeClient>(Gemini);

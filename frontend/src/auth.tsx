@@ -2,7 +2,17 @@ import { createContext, useContext, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Navigate, useLocation } from 'react-router-dom'
 import { fetchCurrentUser, login as loginRequest, logout as logoutRequest, registerDeveloper } from './api'
-import { TOKEN_KEY, clearEndedSession, getSession, getToken, homePath, landingPath, saveSession } from './session'
+import {
+  PASSWORD_CHANGE_PATH,
+  SESSION_MARKER_KEY,
+  clearEndedSession,
+  clearSession,
+  getSession,
+  getSessionMarker,
+  homePath,
+  landingPath,
+  startNewSession,
+} from './session'
 import type { RegisterPayload, Role, Session } from './types'
 
 interface AuthContextValue {
@@ -26,7 +36,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     let cancelled = false
 
     async function restoreSession() {
-      if (!getToken()) {
+      if (!getSessionMarker()) {
+        clearSession()
         if (!cancelled) {
           setSession(null)
           setReady(true)
@@ -42,7 +53,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       } catch {
         // A rejected token has been cleared by now. Any other failure (API restarting) keeps the sign-in.
         if (!cancelled) {
-          setSession(getToken() ? getSession() : null)
+          setSession(getSession())
         }
       } finally {
         if (!cancelled) {
@@ -57,10 +68,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
-  // Signing in or out in another tab changes the token this tab sends, so the screen must follow.
+  // Signing in or out in another tab changes the shared session cookie, so the screen must follow.
   useEffect(() => {
     function follow(event: StorageEvent) {
-      if (event.key === TOKEN_KEY || event.key === null) window.location.reload()
+      if (event.key === SESSION_MARKER_KEY || event.key === null) window.location.reload()
     }
 
     window.addEventListener('storage', follow)
@@ -80,8 +91,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       },
       async register(payload) {
         const nextSession = await registerDeveloper(payload)
-        setSignedOut(false)
-        setSession(nextSession)
+        if (!nextSession.verificationRequired) {
+          setSignedOut(false)
+          setSession(nextSession)
+        }
         return nextSession
       },
       async logout() {
@@ -93,7 +106,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
       },
       replaceSession(nextSession) {
-        saveSession(nextSession)
+        startNewSession(nextSession)
         setSession(nextSession)
       },
     }),
@@ -120,7 +133,15 @@ export function useSession(): Session {
   return session
 }
 
-export function RequireAuth({ role, children }: { role?: Role; children: ReactNode }) {
+export function RequireAuth({
+  role,
+  allowPasswordChange = false,
+  children,
+}: {
+  role?: Role
+  allowPasswordChange?: boolean
+  children: ReactNode
+}) {
   const { session, ready, signedOut } = useAuth()
   const location = useLocation()
 
@@ -133,6 +154,9 @@ export function RequireAuth({ role, children }: { role?: Role; children: ReactNo
   }
   if (!session) {
     return <Navigate to="/" replace state={signedOut ? undefined : { from: location.pathname + location.search }} />
+  }
+  if (session.mustChangePassword && !allowPasswordChange) {
+    return <Navigate to={PASSWORD_CHANGE_PATH} replace />
   }
   if (role && session.role !== role) {
     return <Navigate to={homePath(session.role)} replace />

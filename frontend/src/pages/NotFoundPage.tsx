@@ -3,7 +3,7 @@ import { homePath } from '../session'
 import { useAuth } from '../auth'
 import Layout from '../Layout'
 import { Empty, Page, Panel } from '../ui'
-import { AuthLayout } from './LoginPage'
+import { AuthLayout } from './AuthLayout'
 
 const MESSAGE = 'The page you opened does not exist or has moved.'
 

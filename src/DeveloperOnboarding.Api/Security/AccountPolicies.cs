@@ -26,7 +26,7 @@ public static class PasswordPolicy
 
 /// <summary>
 /// Self-registration is limited to the domains in Registration:AllowedEmailDomains and is off when the list
-/// is empty. Ownership of the address is not verified. Accounts created by an admin are not restricted.
+/// is empty. Accounts created by an admin are not restricted.
 /// </summary>
 public class RegistrationPolicy
 {

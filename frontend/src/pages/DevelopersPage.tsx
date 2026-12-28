@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { SelectField, TextField, useValidation } from '../forms'
 import { Icon } from '../icons'
-import type { Developer, Project } from '../types'
+import type { Developer, Project, RegistrationOptions } from '../types'
 import { Badge, Drawer, IconButton, Messages, Page, Panel, PasswordRules, Person, Pills, Table, Warnings } from '../ui'
 import { labelOf } from '../format'
 import { send } from '../api'
@@ -13,6 +13,7 @@ import { createDeveloperForm, getRequiredFields, sameText, validateDeveloperForm
 export default function DevelopersPage() {
   const developers = useApi<Developer[]>('/api/developers')
   const projects = useApi<Project[]>('/api/projects')
+  const options = useApi<RegistrationOptions>('/api/auth/registration')
   const action = useAction()
   const [params, setParams] = useSearchParams()
   const [editing, setEditing] = useState<Developer | 'new' | null>(params.has('new') ? 'new' : null)
@@ -48,6 +49,13 @@ export default function DevelopersPage() {
     ) {
       developers.reload()
     }
+  }
+
+  async function resendInvitation(item: Developer) {
+    await action.run(
+      () => send<{ message: string }>(`/api/developers/${item.developerId}/invitation`, 'POST'),
+      (result) => result.message,
+    )
   }
 
   const all = developers.data
@@ -126,9 +134,17 @@ export default function DevelopersPage() {
                   <Badge value={item.onboardingStatus} />
                 </td>
                 <td>
-                  <Badge value={item.isActive ? 'Active' : 'Inactive'} />
+                  <Badge value={accountBadge(item)} />
                 </td>
                 <td className="actions">
+                  {item.isActive && item.accountState === 'Invited' ? (
+                    <IconButton
+                      icon="mail"
+                      label={`Resend invitation to ${item.email}`}
+                      onClick={() => resendInvitation(item)}
+                      disabled={action.busy}
+                    />
+                  ) : null}
                   <IconButton icon="edit" label={`Edit ${item.email}`} onClick={() => open(item)} />
                   <IconButton
                     icon="trash"
@@ -148,6 +164,7 @@ export default function DevelopersPage() {
           developer={editing === 'new' ? null : editing}
           others={(all ?? []).filter((item) => editing === 'new' || item.developerId !== editing.developerId)}
           projects={projects.data ?? []}
+          canInvite={options.data?.emailLinks ?? false}
           onClose={close}
           onSaved={saved}
           onReload={() => {
@@ -160,10 +177,16 @@ export default function DevelopersPage() {
   )
 }
 
+function accountBadge(item: Developer): string {
+  if (!item.isActive) return 'Inactive'
+  return item.accountState && item.accountState !== 'Ready' ? item.accountState : 'Active'
+}
+
 interface DrawerInput {
   developer: Developer | null
   others: Developer[]
   projects: Project[]
+  canInvite: boolean
   onClose: () => void
   onSaved: (message: string, developer: Developer) => void
   onReload: () => void
@@ -171,15 +194,18 @@ interface DrawerInput {
 
 const DEPARTMENTS = ['Engineering', 'Quality Assurance', 'DevOps', 'Data', 'Security', 'Design', 'Product', 'IT']
 
-function DeveloperDrawer({ developer, others, projects, onClose, onSaved, onReload }: DrawerInput) {
+function DeveloperDrawer({ developer, others, projects, canInvite, onClose, onSaved, onReload }: DrawerInput) {
   const action = useAction()
   const [form, setForm] = useState(() => createDeveloperForm(developer))
   const [isActive, setIsActive] = useState(developer?.isActive ?? true)
   const [projectIds, setProjectIds] = useState<number[]>([])
+  const [wantsInvitation, setWantsInvitation] = useState(true)
+  const invites = !developer && canInvite && wantsInvitation
   const requiredFields = getRequiredFields(developer)
+  const errors = validateDeveloperForm(form, developer, others, requiredFields)
   const validation = useValidation(
     form,
-    validateDeveloperForm(form, developer, others, requiredFields),
+    invites ? { ...errors, password: '' } : errors,
     (field, value) => setForm((previous) => ({ ...previous, [field]: value })),
     action.fields,
   )
@@ -204,13 +230,18 @@ function DeveloperDrawer({ developer, others, projects, onClose, onSaved, onRelo
         : send<Developer>('/api/developers', 'POST', {
             ...common,
             employeeCode: code.trim() || null,
-            password: temporary,
+            password: invites ? null : temporary,
+            sendInvitation: invites,
             projectIds,
           }),
     )
     if (result)
       onSaved(
-        developer ? 'Developer updated.' : 'Developer account created. A welcome email is on its way.',
+        developer
+          ? 'Developer updated.'
+          : invites
+            ? 'Developer account created. An invitation is on its way.'
+            : 'Developer account created. A welcome email is on its way.',
         result.value,
       )
   }
@@ -350,6 +381,7 @@ function DeveloperDrawer({ developer, others, projects, onClose, onSaved, onRelo
               type="password"
               binding={validation.field('newPassword')}
               placeholder="Leave empty to keep"
+              hint="The developer must replace this temporary password at their next sign-in."
               autoComplete="new-password"
             />
             {form.newPassword ? <PasswordRules password={form.newPassword} /> : null}
@@ -367,14 +399,30 @@ function DeveloperDrawer({ developer, others, projects, onClose, onSaved, onRelo
           </>
         ) : (
           <>
-            <TextField
-              label="Temporary password"
-              type="password"
-              binding={validation.field('password')}
-              autoComplete="new-password"
-              hint="Share this password privately. The welcome email never includes it."
-            />
-            <PasswordRules password={form.password} />
+            {canInvite ? (
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={wantsInvitation}
+                  onChange={(event) => setWantsInvitation(event.target.checked)}
+                />
+                Email an invitation so the developer chooses their own password
+              </label>
+            ) : null}
+            {invites ? (
+              <p className="muted small">The invitation link works once and expires in 7 days.</p>
+            ) : (
+              <>
+                <TextField
+                  label="Temporary password"
+                  type="password"
+                  binding={validation.field('password')}
+                  autoComplete="new-password"
+                  hint="Share this password privately. The developer must replace it at their first sign-in."
+                />
+                <PasswordRules password={form.password} />
+              </>
+            )}
             {projects.length ? (
               <div className="project-choices" role="group" aria-label="Assign projects">
                 <b>Assign projects</b>

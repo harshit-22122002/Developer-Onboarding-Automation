@@ -9,7 +9,7 @@ namespace DeveloperOnboarding.Api.Services.Notifications;
 
 /// <summary>
 /// Queues notification emails. Each email is saved together with the caller's change, so a failed change
-/// never sends one. Emails never contain passwords, keys or other secrets.
+/// never sends one. Emails never contain passwords or keys. One-time account links are stored encrypted.
 /// </summary>
 public class NotificationService
 {
@@ -21,31 +21,81 @@ public class NotificationService
     private readonly IRepository<Developer> _developers;
     private readonly IRepository<Project> _projects;
     private readonly EmailOptions _options;
+    private readonly SecretLinks _links;
 
     public NotificationService(IRepository<EmailNotification> emails, IRepository<User> users, IRepository<Developer> developers,
-        IRepository<Project> projects, IOptions<EmailOptions> options)
+        IRepository<Project> projects, IOptions<EmailOptions> options, SecretLinks links)
     {
         _emails = emails;
         _users = users;
         _developers = developers;
         _projects = projects;
         _options = options.Value;
+        _links = links;
+    }
+
+    public bool CanSendLinks => _options.CanSendLinks;
+
+    public void AccountLink(User user, string purpose, string token)
+    {
+        var name = user.Developer?.FullName;
+        List<EmailDetail> details = [new("Account", user.Email)];
+        switch (purpose)
+        {
+            case AccountToken.PasswordReset:
+                QueueSecret(EmailKinds.PasswordResetLink, user.Email, name, "Reset your password",
+                    ["We received a request to reset your Developer Onboarding password. The link works once and expires in 30 minutes.",
+                        "If you did not ask for this, ignore this email. Your password stays the same."],
+                    details, ("Choose a new password", $"/reset-password#token={token}"));
+                break;
+            case AccountToken.EmailVerification:
+                QueueSecret(EmailKinds.EmailVerification, user.Email, name, "Verify your email address",
+                    ["Confirm that this email address belongs to you to finish creating your Developer Onboarding account.",
+                        "The link expires in 24 hours. If you did not create this account, ignore this email."],
+                    details, ("Verify email", $"/verify-email#token={token}"));
+                break;
+            case AccountToken.Invitation:
+                QueueSecret(EmailKinds.Invitation, user.Email, name, "You are invited to Developer Onboarding",
+                    ["An administrator created a Developer Onboarding account for you. Choose your password to get started.",
+                        "This invitation works once and expires in 7 days."],
+                    user.Developer is { } developer ? ProfileDetails(developer, user.Email) : details,
+                    ("Accept invitation", $"/accept-invitation#token={token}"));
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(purpose), purpose, "Unknown account link.");
+        }
     }
 
     public async Task DeveloperRegisteredAsync(User user)
     {
         var developer = user.Developer!;
         var details = ProfileDetails(developer, user.Email);
-        Queue(EmailKinds.Registration, user.Email, developer.FullName, "Welcome to Developer Onboarding",
-            ["Your developer account is ready.", "Connect your computer from the dashboard to begin. An administrator will assign your projects."],
-            details, ("Open dashboard", "/developer"));
+        if (user.EmailVerified)
+        {
+            RegistrationCompleted(user);
+        }
+
         await AdminsAsync(EmailKinds.NewDeveloper, $"New developer registered: {NameOf(developer, user.Email)}",
             ["A developer registered an account. Review the profile and assign projects."], details, ("View developers", "/admin/developers"));
+    }
+
+    public void RegistrationCompleted(User user)
+    {
+        var developer = user.Developer!;
+        Queue(EmailKinds.Registration, user.Email, developer.FullName, "Welcome to Developer Onboarding",
+            ["Your developer account is ready.", "Connect your computer from the dashboard to begin. An administrator will assign your projects."],
+            ProfileDetails(developer, user.Email), ("Open dashboard", "/developer"));
     }
 
     public async Task DeveloperCreatedAsync(User user, IReadOnlyCollection<int> projectIds)
     {
         var developer = user.Developer!;
+        if (user.InvitationPending)
+        {
+            ManagerAssigned(developer, user.Email);
+            return;
+        }
+
         var projects = projectIds.Count == 0 ? new List<string>()
             : await _projects.Query().Where(project => projectIds.Contains(project.ProjectId))
                 .OrderBy(project => project.Name).Select(project => project.Name).ToListAsync();
@@ -261,14 +311,26 @@ public class NotificationService
             : null;
         var content = new EmailContent(string.IsNullOrWhiteSpace(name) ? null : name, title, paragraphs.ToList(),
             details.Where(item => !string.IsNullOrWhiteSpace(item.Value)).ToList(), link);
-        _emails.Add(new EmailNotification
-        {
-            Kind = kind,
-            Recipient = recipient.Trim().ToLowerInvariant(),
-            Subject = title,
-            Content = JsonSerializer.Serialize(content, Json)
-        });
+        _emails.Add(CreateEmail(kind, recipient, title, content));
     }
+
+    private void QueueSecret(string kind, string recipient, string? name, string subject, string[] paragraphs, List<EmailDetail> details,
+        (string Label, string Path) action)
+    {
+        var content = new EmailContent(string.IsNullOrWhiteSpace(name) ? null : name, subject, paragraphs.ToList(),
+            details.Where(item => !string.IsNullOrWhiteSpace(item.Value)).ToList(), null);
+        var email = CreateEmail(kind, recipient, subject, content);
+        email.ProtectedLink = _links.Protect(new EmailAction(action.Label, _options.AppUrl.TrimEnd('/') + action.Path));
+        _emails.Add(email);
+    }
+
+    private static EmailNotification CreateEmail(string kind, string recipient, string subject, EmailContent content) => new()
+    {
+        Kind = kind,
+        Recipient = recipient.Trim().ToLowerInvariant(),
+        Subject = subject,
+        Content = JsonSerializer.Serialize(content, Json)
+    };
 
     private static List<EmailDetail> ProfileDetails(Developer developer, string email) =>
     [
