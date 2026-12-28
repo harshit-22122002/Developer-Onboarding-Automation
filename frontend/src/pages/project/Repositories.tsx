@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { send } from '../../api'
 import { SelectField, TextField, useValidation } from '../../forms'
 import { Icon } from '../../icons'
@@ -20,7 +21,18 @@ import {
 import { useEditor, useEditorForm } from './section'
 import type { EditorProps, SectionProps } from './section'
 
-const DEPENDENCY_LABELS: Record<string, string> = { None: 'None', Npm: 'npm install', DotNet: 'dotnet restore' }
+const DEPENDENCIES: Record<string, { label: string; file: string }> = {
+  None: { label: 'None', file: '' },
+  Npm: { label: 'npm install', file: 'package.json' },
+  DotNet: { label: 'dotnet restore', file: 'the .NET solution or project' },
+  Python: { label: 'Python (pip in .venv)', file: 'requirements.txt or pyproject.toml' },
+  Yarn: { label: 'yarn install', file: 'package.json' },
+  Pnpm: { label: 'pnpm install', file: 'package.json' },
+  Maven: { label: 'Maven', file: 'pom.xml' },
+  Gradle: { label: 'Gradle', file: 'build.gradle' },
+}
+
+const dependencyLabel = (type: string) => DEPENDENCIES[type]?.label ?? type
 
 export function Repositories({
   items,
@@ -62,9 +74,10 @@ export function Repositories({
                   <Icon name="git" small />
                   {item.branch}
                 </span>
+                {item.isPrivate ? <span className="chip">Private</span> : null}
                 {item.dependencyType === 'None' ? null : (
                   <span className="chip">
-                    {DEPENDENCY_LABELS[item.dependencyType] ?? item.dependencyType}
+                    {dependencyLabel(item.dependencyType)}
                     {item.workingFolder ? ` in ${item.workingFolder}` : ''}
                   </span>
                 )}
@@ -120,6 +133,7 @@ function RepositoryDrawer({
       : EMPTY_REPOSITORY,
     onClose,
   )
+  const [isPrivate, setIsPrivate] = useState(item?.isPrivate ?? true)
   const others = items.filter((other) => other.repositoryId !== item?.repositoryId)
   const chosenBranch = form.branch.trim() || 'main'
   const installs = form.dependencyType !== 'None'
@@ -158,6 +172,7 @@ function RepositoryDrawer({
       branch: chosenBranch,
       dependencyType: form.dependencyType,
       workingFolder: installs ? normalizeSubfolder(form.workingFolder) : '',
+      isPrivate,
     }
     if (item)
       save(
@@ -209,10 +224,20 @@ function RepositoryDrawer({
         spellCheck={false}
         hint="Leave empty to use main."
       />
+      <div>
+        <label className="check">
+          <input type="checkbox" checked={isPrivate} onChange={(event) => setIsPrivate(event.target.checked)} />
+          Private repository
+        </label>
+        <p className="muted small">
+          Sets up the developer’s Git name and email, prepares an SSH key for git@ URLs, and checks access before
+          cloning.
+        </p>
+      </div>
       <SelectField label="Install dependencies" binding={validation.field('dependencyType')}>
         {catalog.dependencyTypes.map((type) => (
           <option key={type} value={type}>
-            {DEPENDENCY_LABELS[type] ?? type}
+            {dependencyLabel(type)}
           </option>
         ))}
       </SelectField>
@@ -225,7 +250,7 @@ function RepositoryDrawer({
           placeholder="src/web"
           autoComplete="off"
           spellCheck={false}
-          hint={`Folder inside the repository that holds ${form.dependencyType === 'Npm' ? 'package.json' : 'the .NET solution or project'}. Leave empty for the root.`}
+          hint={`Folder inside the repository that holds ${DEPENDENCIES[form.dependencyType]?.file ?? 'the dependency file'}. Leave empty for the root.`}
         />
       ) : null}
     </Drawer>

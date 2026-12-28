@@ -5,6 +5,8 @@ using DeveloperOnboarding.Shared;
 
 namespace DeveloperOnboarding.Api.Services;
 
+public record GitIdentity(string Name, string Email);
+
 /// <summary>
 /// Deterministic comparison of a scan with project requirements. This is the only source of
 /// executable tasks: the AI may explain them but cannot add actions or change parameters.
@@ -51,8 +53,9 @@ public static class PlanBuilder
         }
 
         needed.AddRange(project.Repositories
-            .Where(repository => repository.DependencyType != DependencyTypes.None)
-            .Select(repository => GetToolFor(repository.DependencyType)));
+            .Select(repository => DependencyTypes.Find(repository.DependencyType))
+            .OfType<DependencyManager>()
+            .SelectMany(manager => manager.Tools));
         foreach (var key in needed.Distinct().Where(key => requirements.All(requirement => requirement.SoftwareKey != key)).ToList())
         {
             var software = SoftwareCatalog.FindSoftware(key)!;
@@ -72,16 +75,14 @@ public static class PlanBuilder
 
     private static bool IsGitSetting(string key) => key.StartsWith(GitSettingPrefix, StringComparison.Ordinal);
 
-    private static string GetToolFor(string dependencyType) =>
-        dependencyType == DependencyTypes.Npm ? SoftwareCatalog.NodeJs : SoftwareCatalog.DotNetSdk;
-
-    public static List<OnboardingTask> BuildTasks(EnvironmentScan scan, Project project) =>
-        Build(scan, project, project.EnvironmentVariables.Count > 0);
+    public static List<OnboardingTask> BuildTasks(EnvironmentScan scan, Project project, GitIdentity? identity = null) =>
+        Build(scan, project, project.EnvironmentVariables.Count > 0, identity);
 
     /// <summary>For a computer that has an earlier .env file after every project variable was removed.</summary>
-    public static List<OnboardingTask> BuildTasksWithEnvCleanup(EnvironmentScan scan, Project project) => Build(scan, project, true);
+    public static List<OnboardingTask> BuildTasksWithEnvCleanup(EnvironmentScan scan, Project project, GitIdentity? identity = null) =>
+        Build(scan, project, true, identity);
 
-    private static List<OnboardingTask> Build(EnvironmentScan scan, Project project, bool writesEnv)
+    private static List<OnboardingTask> Build(EnvironmentScan scan, Project project, bool writesEnv, GitIdentity? identity)
     {
         var requirements = EffectiveRequirements(project);
         var tasks = CreateSoftwareTasks(scan, project, requirements);
@@ -92,6 +93,8 @@ public static class PlanBuilder
         {
             tasks.Add(CreateSettingTask(requirement, gitIsMissing ? gitInstall : string.Empty));
         }
+
+        AddGitSetupTasks(tasks, project, identity, gitIsMissing ? gitInstall : string.Empty);
 
         foreach (var repository in project.Repositories.OrderBy(item => item.Name))
         {
@@ -165,15 +168,69 @@ public static class PlanBuilder
         };
     }
 
+    /// <summary>Identity and SSH key are optional help, so cloning does not wait for them.</summary>
+    private static void AddGitSetupTasks(List<OnboardingTask> tasks, Project project, GitIdentity? identity, string missingGit)
+    {
+        if (identity is null || !NeedsGitIdentity(project)
+            || !InputRules.IsValidGitName(identity.Name) || !InputRules.IsValidGitEmail(identity.Email))
+        {
+            return;
+        }
+
+        tasks.Add(new OnboardingTask
+        {
+            ActionType = TaskActions.SetGitIdentity,
+            GitName = identity.Name,
+            GitEmail = identity.Email,
+            Title = "Set Git name and email",
+            Description = $"Sets your global Git identity to {identity.Name} <{identity.Email}> if none is set. Existing values stay.",
+            Reason = "Commits to private project repositories need an author.",
+            DependsOn = missingGit
+        });
+
+        if (NeedsSshKey(project))
+        {
+            tasks.Add(new OnboardingTask
+            {
+                ActionType = TaskActions.CreateSshKey,
+                GitEmail = identity.Email,
+                Title = "Prepare an SSH key",
+                Description = "Creates an SSH key in your .ssh folder if you have none and shows its public key, which you add to your Git host. " +
+                    "The private key stays on this computer without a passphrase.",
+                Reason = "A private repository is cloned over SSH.",
+                DependsOn = missingGit
+            });
+        }
+    }
+
+    private static bool NeedsGitIdentity(Project project) => project.Repositories.Any(repository => repository.IsPrivate);
+
+    private static bool NeedsSshKey(Project project) =>
+        project.Repositories.Any(repository => repository.IsPrivate && InputRules.IsSshRepository(repository.Url));
+
     private static void AddRepositoryTasks(List<OnboardingTask> tasks, Project project, Repository repository, string gitInstall, bool writesEnv)
     {
+        var cloneDependsOn = gitInstall;
+        if (repository.IsPrivate)
+        {
+            tasks.Add(ForRepository(repository, new OnboardingTask
+            {
+                ActionType = TaskActions.CheckRepositoryAccess,
+                Title = $"Check access to {repository.Name}",
+                Description = $"Checks that this computer can read branch {repository.Branch} of {repository.Url}. Nothing is downloaded.",
+                Reason = "Finds missing access to a private repository before cloning.",
+                DependsOn = gitInstall
+            }));
+            cloneDependsOn = string.Join(',', new[] { gitInstall, tasks.Count.ToString() }.Where(part => part.Length > 0));
+        }
+
         tasks.Add(ForRepository(repository, new OnboardingTask
         {
             ActionType = TaskActions.CloneRepository,
             Title = $"Clone {repository.Name}",
             Description = $"Clone {repository.Url} (branch {repository.Branch}) into the DevOnboarding workspace.",
             Reason = "Assigned project repository.",
-            DependsOn = gitInstall
+            DependsOn = cloneDependsOn
         }));
 
         var cloneSequence = tasks.Count;
@@ -184,16 +241,15 @@ public static class PlanBuilder
             tasks.Add(envTask);
         }
 
-        if (repository.DependencyType != DependencyTypes.None)
+        if (DependencyTypes.Find(repository.DependencyType) is { } manager)
         {
-            var toolSequences = FindSequences(tasks, GetToolFor(repository.DependencyType));
-            tasks.Add(CreateDependencyTask(repository, string.Join(',', toolSequences.Append(cloneSequence))));
+            var toolSequences = manager.Tools.SelectMany(tool => FindSequences(tasks, tool));
+            tasks.Add(CreateDependencyTask(repository, manager, string.Join(',', toolSequences.Append(cloneSequence))));
         }
     }
 
-    private static OnboardingTask CreateDependencyTask(Repository repository, string dependsOn)
+    private static OnboardingTask CreateDependencyTask(Repository repository, DependencyManager manager, string dependsOn)
     {
-        var npm = repository.DependencyType == DependencyTypes.Npm;
         var hasWorkingFolder = repository.WorkingFolder.Length > 0;
         var where = hasWorkingFolder ? $"the {repository.WorkingFolder} folder of the cloned repository" : "the cloned repository";
         return ForRepository(repository, new OnboardingTask
@@ -201,8 +257,8 @@ public static class PlanBuilder
             ActionType = TaskActions.InstallDependencies,
             WorkingFolder = hasWorkingFolder ? repository.WorkingFolder : null,
             DependencyType = repository.DependencyType,
-            Title = npm ? $"Install npm dependencies for {repository.Name}" : $"Restore .NET packages for {repository.Name}",
-            Description = npm ? $"Runs npm install in {where}, including its package install scripts." : $"Runs dotnet restore in {where}.",
+            Title = $"{manager.Title} for {repository.Name}",
+            Description = string.Format(manager.Description, where),
             Reason = "Project dependencies are required before the application can build.",
             DependsOn = dependsOn
         });
@@ -257,6 +313,9 @@ public static class PlanBuilder
         TaskActions.WriteEnvFile => MatchesEnvFile(task, project),
         TaskActions.ConfigureSetting => project.Requirements.Any(requirement => requirement.SoftwareKey == task.SettingKey),
         TaskActions.CloneRepository => project.Repositories.Any(repository => IsSameRepository(task, repository)),
+        TaskActions.CheckRepositoryAccess => project.Repositories.Any(repository => repository.IsPrivate && IsSameRepository(task, repository)),
+        TaskActions.SetGitIdentity => NeedsGitIdentity(project),
+        TaskActions.CreateSshKey => NeedsSshKey(project),
         TaskActions.InstallDependencies => project.Repositories.Any(repository => IsSameRepository(task, repository)
             && repository.DependencyType == task.DependencyType && repository.WorkingFolder == (task.WorkingFolder ?? string.Empty)),
         TaskActions.VerifyEnvironment => HasSoftwareRequirement(project),
@@ -297,7 +356,7 @@ public static class PlanBuilder
         project.Requirements.OrderBy(item => item.SoftwareKey, StringComparer.Ordinal)
             .Select(item => $"r|{item.Category}|{item.SoftwareKey}|{item.RequiredVersion}|{item.VersionRule}")
             .Concat(project.Repositories.OrderBy(item => item.RepositoryId)
-                .Select(item => $"g|{item.RepositoryId}|{item.Name}|{item.Url}|{item.Branch}|{item.DependencyType}|{item.WorkingFolder}"))
+                .Select(item => $"g|{item.RepositoryId}|{item.Name}|{item.Url}|{item.Branch}|{item.DependencyType}|{item.WorkingFolder}|{item.IsPrivate}"))
             .Append($"e|{EnvironmentVariableService.Fingerprint(project.EnvironmentVariables)}")));
 
     public static string SoftwareTitle(string action, ProjectRequirement requirement)
@@ -326,6 +385,7 @@ public static class PlanBuilder
         if (task.WorkingFolder is not null) parameters += $"|w:{task.WorkingFolder}";
         if (task.OverwriteLocalValues) parameters += "|overwrite";
         if (task.RemoveManagedVariables) parameters += "|cleanup";
+        if (task.GitEmail is not null) parameters += $"|git:{task.GitName}|{task.GitEmail}";
         return SecretHasher.Hash(parameters);
     }
 

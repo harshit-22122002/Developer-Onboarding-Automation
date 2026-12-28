@@ -16,6 +16,9 @@ const ACTIONS: Record<string, string> = {
   ConfigureSetting: 'Configure setting',
   WriteEnvFile: 'Create .env file',
   VerifyEnvironment: 'Verify environment',
+  SetGitIdentity: 'Set Git identity',
+  CreateSshKey: 'Prepare SSH key',
+  CheckRepositoryAccess: 'Check repository access',
 }
 
 export default function TaskDetailPage() {

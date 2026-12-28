@@ -18,12 +18,19 @@ public static class TaskValidator
             : !InputRules.IsValidBranch(task.Branch) ? "Invalid branch name."
             : ValidateFolders(task),
         TaskActions.InstallDependencies =>
-            task.DependencyType is not (DependencyTypes.Npm or DependencyTypes.DotNet) ? "Unsupported dependency type."
+            DependencyTypes.Find(task.DependencyType) is null ? "Unsupported dependency type."
             : !InputRules.IsValidSubfolder(task.WorkingFolder) ? "Invalid working folder."
             : ValidateFolders(task),
         TaskActions.ConfigureSetting =>
             SoftwareCatalog.FindSetting(task.SettingKey) is null ? $"Setting '{task.SettingKey}' is not on the approved list." : null,
         TaskActions.WriteEnvFile => ValidateEnvFile(task),
+        TaskActions.SetGitIdentity =>
+            InputRules.IsValidGitName(task.GitName) && InputRules.IsValidGitEmail(task.GitEmail) ? null : "Invalid Git name or email.",
+        TaskActions.CreateSshKey => InputRules.IsValidGitEmail(task.GitEmail) ? null : "Invalid email for the SSH key.",
+        TaskActions.CheckRepositoryAccess =>
+            !InputRules.IsValidRepositoryUrl(task.RepositoryUrl) ? "Invalid repository URL."
+            : !InputRules.IsValidBranch(task.Branch) ? "Invalid branch name."
+            : null,
         TaskActions.VerifyEnvironment =>
             task.Verify is { Count: > 0 } && task.Verify.All(item => SoftwareCatalog.FindSoftware(item.Key) is not null)
                 ? null

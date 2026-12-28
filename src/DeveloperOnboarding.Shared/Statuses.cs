@@ -28,10 +28,14 @@ public static class TaskActions
     public const string ConfigureSetting = "ConfigureSetting";
     public const string WriteEnvFile = "WriteEnvFile";
     public const string VerifyEnvironment = "VerifyEnvironment";
+    public const string SetGitIdentity = "SetGitIdentity";
+    public const string CreateSshKey = "CreateSshKey";
+    public const string CheckRepositoryAccess = "CheckRepositoryAccess";
 
     public static readonly IReadOnlySet<string> All = new HashSet<string>(StringComparer.Ordinal)
     {
-        InstallSoftware, UpdateSoftware, CloneRepository, InstallDependencies, ConfigureSetting, WriteEnvFile, VerifyEnvironment
+        InstallSoftware, UpdateSoftware, CloneRepository, InstallDependencies, ConfigureSetting, WriteEnvFile, VerifyEnvironment,
+        SetGitIdentity, CreateSshKey, CheckRepositoryAccess
     };
 }
 
@@ -47,9 +51,40 @@ public static class DependencyTypes
     public const string None = "None";
     public const string Npm = "Npm";
     public const string DotNet = "DotNet";
+    public const string Python = "Python";
+    public const string Yarn = "Yarn";
+    public const string Pnpm = "Pnpm";
+    public const string Maven = "Maven";
+    public const string Gradle = "Gradle";
 
-    public static readonly string[] All = { None, Npm, DotNet };
+    public static readonly IReadOnlyList<DependencyManager> Managers = new[]
+    {
+        new DependencyManager(Npm, "Install npm dependencies", "Runs npm install in {0}, including its package install scripts.",
+            new[] { SoftwareCatalog.NodeJs }),
+        new DependencyManager(DotNet, "Restore .NET packages", "Runs dotnet restore in {0}.", new[] { SoftwareCatalog.DotNetSdk }),
+        new DependencyManager(Python, "Install Python dependencies",
+            "Creates a .venv virtual environment in {0} and installs the project's packages into it with pip.",
+            new[] { SoftwareCatalog.Python }),
+        new DependencyManager(Yarn, "Install Yarn dependencies", "Runs yarn install in {0}, including its package install scripts.",
+            new[] { SoftwareCatalog.NodeJs, SoftwareCatalog.Yarn }),
+        new DependencyManager(Pnpm, "Install pnpm dependencies", "Runs pnpm install in {0}, including its package install scripts.",
+            new[] { SoftwareCatalog.NodeJs, SoftwareCatalog.Pnpm }),
+        new DependencyManager(Maven, "Download Maven dependencies",
+            "Runs Maven dependency resolution in {0} with the repository's Maven wrapper or an installed Maven.",
+            new[] { SoftwareCatalog.Java }),
+        new DependencyManager(Gradle, "Download Gradle dependencies",
+            "Runs Gradle's dependencies task in {0} with the repository's Gradle wrapper or an installed Gradle.",
+            new[] { SoftwareCatalog.Java })
+    };
+
+    public static readonly string[] All = Managers.Select(manager => manager.Type).Prepend(None).ToArray();
+
+    public static DependencyManager? Find(string? type) => Managers.FirstOrDefault(manager => manager.Type == type);
 }
+
+/// <param name="Description">Format string where {0} is the folder the command runs in.</param>
+/// <param name="Tools">Catalog software that must be installed first.</param>
+public record DependencyManager(string Type, string Title, string Description, string[] Tools);
 
 public static class SoftwareStatuses
 {

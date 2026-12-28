@@ -39,6 +39,17 @@ public static class InputRules
         && !url.Contains("..", StringComparison.Ordinal)
         && (HttpsRepository.IsMatch(url) || SshRepository.IsMatch(url));
 
+    public static bool IsSshRepository(string? url) => url?.StartsWith("git@", StringComparison.Ordinal) == true;
+
+    /// <summary>A Git author name that cannot be read as a command-line option.</summary>
+    public static bool IsValidGitName(string? name) =>
+        !string.IsNullOrWhiteSpace(name) && name.Length <= 150 && !name.TrimStart().StartsWith('-')
+        && !name.Any(char.IsControl) && !name.Contains('"');
+
+    public static bool IsValidGitEmail(string? email) =>
+        !string.IsNullOrWhiteSpace(email) && email.Length <= 256 && !email.StartsWith('-') && email.IndexOf('@') > 0
+        && !email.Any(character => char.IsWhiteSpace(character) || char.IsControl(character) || character == '"');
+
     /// <summary>Identifies a repository regardless of a trailing slash, a ".git" suffix or the transport used.</summary>
     public static string RepositoryIdentity(string url)
     {

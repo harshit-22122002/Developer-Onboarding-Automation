@@ -26,8 +26,9 @@ public class Preflight : IPreflight
         var (folder, neededMb) = task.ActionType switch
         {
             TaskActions.InstallSoftware or TaskActions.UpdateSoftware =>
-                (Environment.SystemDirectory, task.SoftwareKey == SoftwareCatalog.Docker ? 4096 : _options.MinimumFreeDiskMb),
+                (Environment.SystemDirectory, InstallSpace(task.SoftwareKey)),
             TaskActions.CloneRepository or TaskActions.InstallDependencies => (_options.ResolvedWorkspaceRoot, _options.MinimumFreeDiskMb),
+            TaskActions.CheckRepositoryAccess => (Environment.SystemDirectory, 1),
             _ => (string.Empty, 0)
         };
         if (neededMb <= 0)
@@ -67,11 +68,19 @@ public class Preflight : IPreflight
         }
     }
 
+    private int InstallSpace(string? softwareKey) => softwareKey switch
+    {
+        SoftwareCatalog.VisualStudio => 8192,
+        SoftwareCatalog.Docker or SoftwareCatalog.SqlServer or SoftwareCatalog.IntelliJ or SoftwareCatalog.PyCharm
+            or SoftwareCatalog.Rider or SoftwareCatalog.WebStorm => 4096,
+        _ => _options.MinimumFreeDiskMb
+    };
+
     private static (string? Host, int Port) Target(AgentTask task)
     {
         switch (task.ActionType)
         {
-            case TaskActions.CloneRepository when task.RepositoryUrl is { } url:
+            case TaskActions.CloneRepository or TaskActions.CheckRepositoryAccess when task.RepositoryUrl is { } url:
                 if (url.StartsWith("git@", StringComparison.Ordinal))
                 {
                     var sshConfig = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".ssh", "config");

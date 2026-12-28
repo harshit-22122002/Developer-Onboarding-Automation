@@ -82,6 +82,13 @@ public class AgentTests
     [InlineData(SoftwareCatalog.Python, "3.11.x", VersionRules.Minimum, "Python.Python.3.11")]
     [InlineData(SoftwareCatalog.Python, "3.x", VersionRules.Exact, "Python.Python.3.13")]
     [InlineData(SoftwareCatalog.Python, "", VersionRules.Latest, "Python.Python.3.13")]
+    [InlineData(SoftwareCatalog.DotNetSdk, "", VersionRules.Latest, "Microsoft.DotNet.SDK.10")]
+    [InlineData(SoftwareCatalog.Java, "17", VersionRules.Exact, "EclipseAdoptium.Temurin.17.JDK")]
+    [InlineData(SoftwareCatalog.Java, "18", VersionRules.Minimum, "EclipseAdoptium.Temurin.21.JDK")]
+    [InlineData(SoftwareCatalog.PostgreSql, "16", VersionRules.Minimum, "PostgreSQL.PostgreSQL.16")]
+    [InlineData(SoftwareCatalog.SqlServer, "16", VersionRules.Exact, "Microsoft.SQLServer.2022.Express")]
+    [InlineData(SoftwareCatalog.SqlServer, "", VersionRules.Latest, "Microsoft.SQLServer.2025.Express")]
+    [InlineData(SoftwareCatalog.VisualStudio, "17", VersionRules.Exact, "Microsoft.VisualStudio.2022.Community")]
     public async Task Tasks_use_the_approved_package_for_the_required_version(
         string software, string version, string rule, string packageId)
     {
@@ -350,10 +357,40 @@ public class AgentTests
     [InlineData(SoftwareCatalog.Python, "Python 3.13.6 (64-bit)", "3.13.6150.0", "3.13.6")]
     [InlineData(SoftwareCatalog.DotNetSdk, "Microsoft .NET SDK 9.0.311 (x64)", "9.3.1126.6814", "9.0.311")]
     [InlineData(SoftwareCatalog.VsCode, "Microsoft Visual Studio Code (User)", "1.151.1", "1.151.1")]
+    [InlineData(SoftwareCatalog.VisualStudio, "Visual Studio Community 2022", "17.14.27 (February 2026)", "17.14.27")]
+    [InlineData(SoftwareCatalog.VisualStudio, "Visual Studio Build Tools 2019", "16.11.49", null)]
+    [InlineData(SoftwareCatalog.Postman, "Postman x64 12.41.7", "12.41.7", "12.41.7")]
+    [InlineData(SoftwareCatalog.IntelliJ, "IntelliJ IDEA 2026.3.2", "263.1234.5", "2026.3.2")]
+    [InlineData(SoftwareCatalog.Java, "Eclipse Temurin JDK with Hotspot 21.0.5+11 (x64)", "21.0.5.11", "21.0.5")]
+    [InlineData(SoftwareCatalog.Go, "Go Programming Language amd64 go1.27.5", "1.27.5", "1.27.5")]
     public void Installed_apps_are_read_from_the_registry(string key, string name, string version, string? expected)
     {
         Assert.Equal(expected, InstalledApps.FromRegistryEntry(key, name, version));
     }
+
+    [Fact]
+    public async Task Git_setup_tasks_need_valid_input_and_run_their_scripts()
+    {
+        var identity = Task(TaskActions.SetGitIdentity) with { GitName = "Asha Rao", GitEmail = "asha@company.test" };
+        Assert.NotNull(TaskValidator.Validate(identity with { GitName = "--unset" }));
+        Assert.NotNull(TaskValidator.Validate(identity with { GitEmail = "not an email" }));
+        Assert.NotNull(TaskValidator.Validate(Task(TaskActions.CheckRepositoryAccess, url: "file:///c:/x", branch: "main")));
+
+        var scripts = new FakeScripts();
+        var executor = Executor(scripts, new FakeDetector());
+        Assert.Equal(TaskStates.Completed, (await executor.ExecuteAsync(identity, default)).Status);
+        Assert.Equal(TaskStates.Completed, (await executor.ExecuteAsync(identity with { ActionType = TaskActions.CreateSshKey }, default)).Status);
+        Assert.Equal(TaskStates.Completed, (await executor.ExecuteAsync(
+            Task(TaskActions.CheckRepositoryAccess, url: "git@github.com:a/b.git", branch: "main"), default)).Status);
+        Assert.Equal(new[] { AgentScript.SetGitIdentity, AgentScript.NewSshKey, AgentScript.TestRepositoryAccess },
+            scripts.Calls.Select(call => call.Script));
+    }
+
+    [Theory]
+    [InlineData(SoftwareCatalog.Java, "javac 1.8.0_392", "8.0")]
+    [InlineData(SoftwareCatalog.Go, "go version go1.27.5 windows/amd64", "1.27.5")]
+    public void New_tool_versions_are_read(string key, string output, string expected) =>
+        Assert.Equal(new[] { expected }, VersionDetector.Parse(SoftwareCatalog.FindSoftware(key)!, output));
 
     private sealed class FailingPreflight : IPreflight
     {

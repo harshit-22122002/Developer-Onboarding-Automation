@@ -62,6 +62,15 @@ public class AutomationExecutor
                 TaskActions.ConfigureSetting => Complete(run, await _scripts.RunAsync(AgentScript.SetSetting,
                     new Dictionary<string, string> { ["Key"] = task.SettingKey! }, cancellationToken)),
                 TaskActions.WriteEnvFile => await WriteEnvFileAsync(task, run, cancellationToken),
+                TaskActions.SetGitIdentity => Complete(run, await _scripts.RunAsync(AgentScript.SetGitIdentity,
+                    new Dictionary<string, string> { ["Name"] = task.GitName!, ["Email"] = task.GitEmail! }, cancellationToken)),
+                TaskActions.CreateSshKey => Complete(run, await _scripts.RunAsync(AgentScript.NewSshKey,
+                    new Dictionary<string, string> { ["Email"] = task.GitEmail!, ["Folder"] = SshFolder }, cancellationToken)),
+                TaskActions.CheckRepositoryAccess => Complete(run, await _scripts.RunAsync(AgentScript.TestRepositoryAccess,
+                    new Dictionary<string, string>
+                    {
+                        ["Url"] = task.RepositoryUrl!, ["Branch"] = task.Branch!, ["SshFolder"] = SshFolder
+                    }, cancellationToken)),
                 _ => await VerifyAsync(task.Verify!, run, cancellationToken)
             };
         }
@@ -75,6 +84,8 @@ public class AutomationExecutor
             return run.Failed(DescribeFailure(ex));
         }
     }
+
+    private static string SshFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".ssh");
 
     private static string DescribeFailure(Exception exception) => exception switch
     {
@@ -159,6 +170,11 @@ public class AutomationExecutor
                 major = majors.Where(item => item > major).DefaultIfEmpty(major.Value).Min();
             }
 
+            if (software.PackagesByMajor is { } packages)
+            {
+                return packages.GetValueOrDefault(major.Value, software.WingetId);
+            }
+
             if (software.Key == SoftwareCatalog.NodeJs && major >= NodeLtsMajor)
             {
                 return software.WingetId;
@@ -176,8 +192,13 @@ public class AutomationExecutor
             id = id.Replace("{minor}", minor.ToString());
         }
 
-        return id.Replace("{major}", major?.ToString() ?? LatestDotNetMajor);
+        return id.Replace("{major}", major?.ToString() ?? DefaultMajor(software));
     }
+
+    private static string DefaultMajor(SoftwareDefinition software) =>
+        software.Key == SoftwareCatalog.DotNetSdk || software.Available?.Majors is not { Length: > 0 } majors
+            ? LatestDotNetMajor
+            : majors.Max().ToString();
 
     private static string? ChooseVersion(IReadOnlyList<string> versions, string required, string rule) =>
         versions.FirstOrDefault(version => VersionRules.IsSatisfied(version, required, rule))

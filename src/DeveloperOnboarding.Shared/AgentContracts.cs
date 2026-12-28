@@ -61,7 +61,9 @@ public record AgentTask(
     List<EnvVariable>? EnvironmentVariables = null,
     string? WorkingFolder = null,
     bool OverwriteLocalValues = false,
-    bool RemoveManagedVariables = false);
+    bool RemoveManagedVariables = false,
+    string? GitName = null,
+    string? GitEmail = null);
 
 public record TaskResultRequest(
     [Required(ErrorMessage = "The task result is missing."), RegularExpression("^(Completed|Failed|Skipped)$", ErrorMessage = "The task result must be Completed, Failed or Skipped.")] string Status,

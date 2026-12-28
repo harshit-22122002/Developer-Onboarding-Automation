@@ -224,6 +224,8 @@ public class AppDbContext : DbContext
             entity.Property(item => item.EnvironmentVariablesHash).HasMaxLength(64);
             entity.Property(item => item.WorkingFolder).HasMaxLength(200);
             entity.Property(item => item.RepositoryFolder).HasMaxLength(60);
+            entity.Property(item => item.GitName).HasMaxLength(150);
+            entity.Property(item => item.GitEmail).HasMaxLength(256);
             entity.Property(item => item.StatusNote).HasMaxLength(400);
             entity.HasIndex(item => item.Status);
             entity.HasOne(item => item.Plan).WithMany(plan => plan.Tasks).HasForeignKey(item => item.PlanId);

@@ -118,13 +118,22 @@ dotnet run --project src/DeveloperOnboarding.Agent -- --Agent:DryRun=false
 
 `--unpair` removes the stored credential. Pairing a computer that is already paired asks whether to replace it; `--replace` answers yes.
 
+## Software, dependencies and private repositories
+
+The approved catalog covers Node.js, .NET SDK, Git, Python, Java (JDK), Go, MySQL, PostgreSQL, SQL Server Express, Redis (Memurai Developer), Docker Desktop, Visual Studio Code, Visual Studio Community, IntelliJ IDEA, PyCharm, JetBrains Rider, WebStorm, Postman, Yarn and pnpm.
+
+Repositories can install dependencies with npm, Yarn, pnpm, .NET, Python (pip in a `.venv`), Maven or Gradle. Maven and Gradle use the repository's wrapper script or an installed copy of the tool.
+
+Mark a repository as **Private** to add Git setup to the plan. The agent fills in the developer's Git name and email when they are empty, prepares an SSH key for `git@` URLs and shows its public key, and checks access before cloning.
+
 ## Safety model
 
 - Executable tasks come only from the backend's comparison of a scan with project requirements. Gemini writes explanations; it cannot add tasks or change parameters.
 - The agent accepts data, not commands. Package identifiers come from its own catalog, repository URLs and branches are validated, and files stay inside the workspace folder.
 - A task runs only after the developer approves its current parameters, and is handed out once.
 - Installers that need administrator rights show their own Windows (UAC) prompt. Approval in the dashboard does not grant administrator access.
-- `InstallDependencies` for npm runs the package install scripts of the assigned repository, so only add repositories you trust.
+- `InstallDependencies` runs the build and install scripts of the assigned repository, so only add repositories you trust.
+- An SSH key created by the agent has no passphrase and stays in the developer's `.ssh` folder. Only the public key appears in the task log.
 - The **Audit log** records who created, changed or deleted accounts, developers, projects, repositories, requirements, assignments, devices and environment variables, and who viewed a variable's value. Secret values are never written to it.
 - Project environment variables are encrypted in the database and shown only to administrators who choose to reveal them. After approval the agent writes them to `.env` in each cloned repository, or in the project folder when there is no repository. Their values are kept out of task logs and AI prompts. The agent refuses a `.env` tracked by Git and stops when local values differ, until the developer chooses to use the project's values.
 

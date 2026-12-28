@@ -37,6 +37,11 @@ public class VersionDetector : IVersionDetector
             return new Detection(new[] { desktop }, false);
         }
 
+        if (!software.HasCommand)
+        {
+            return new Detection(InstalledApps.DesktopVersions(software.Key), false);
+        }
+
         var paths = new List<string>();
         var onPath = CommandLocator.Find(software.Command);
         if (onPath is not null)
@@ -52,6 +57,10 @@ public class VersionDetector : IVersionDetector
         {
             paths.AddRange(FindMySqlServers());
         }
+        else if (software.Key is SoftwareCatalog.Java or SoftwareCatalog.PostgreSql)
+        {
+            paths.AddRange(InstalledApps.KnownExecutables(software.Key));
+        }
 
         if (paths.Count == 0)
         {
@@ -63,7 +72,9 @@ public class VersionDetector : IVersionDetector
         foreach (var executable in paths.Distinct(StringComparer.OrdinalIgnoreCase))
         {
             var result = await _runner.RunAsync(executable, software.VersionArguments, Timeout, cancellationToken);
-            var parsed = result.ExitCode == 0 ? Parse(software, result.Output) : Array.Empty<string>();
+            // Older Java versions print their version to the error stream.
+            var output = software.Key == SoftwareCatalog.Java && string.IsNullOrWhiteSpace(result.Output) ? result.Error : result.Output;
+            var parsed = result.ExitCode == 0 ? Parse(software, output) : Array.Empty<string>();
             versions.AddRange(parsed);
             // The Windows Store alias for python fails when Python is not installed.
             var storeAlias = executable.Contains(@"\Microsoft\WindowsApps\", StringComparison.OrdinalIgnoreCase);
@@ -126,6 +137,12 @@ public class VersionDetector : IVersionDetector
         }
 
         var version = VersionRules.ExtractVersion(output);
+        if (software.Key == SoftwareCatalog.Java && version?.StartsWith("1.8", StringComparison.Ordinal) == true)
+        {
+            // Java 8 reports itself as 1.8.0.
+            version = version[2..];
+        }
+
         return version is null ? Array.Empty<string>() : new[] { version };
     }
 

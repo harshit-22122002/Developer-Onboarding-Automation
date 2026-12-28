@@ -9,7 +9,10 @@ public enum AgentScript
     CloneRepository,
     InstallDependencies,
     SetSetting,
-    CheckEnvFile
+    CheckEnvFile,
+    SetGitIdentity,
+    NewSshKey,
+    TestRepositoryAccess
 }
 
 public interface IScriptRunner
@@ -25,7 +28,10 @@ public class PowerShellExecutionService : IScriptRunner
         [AgentScript.CloneRepository] = "Clone-Repository.ps1",
         [AgentScript.InstallDependencies] = "Install-Dependencies.ps1",
         [AgentScript.SetSetting] = "Set-Setting.ps1",
-        [AgentScript.CheckEnvFile] = "Check-EnvFile.ps1"
+        [AgentScript.CheckEnvFile] = "Check-EnvFile.ps1",
+        [AgentScript.SetGitIdentity] = "Set-GitIdentity.ps1",
+        [AgentScript.NewSshKey] = "New-SshKey.ps1",
+        [AgentScript.TestRepositoryAccess] = "Test-RepositoryAccess.ps1"
     };
 
     private readonly IProcessRunner _runner;

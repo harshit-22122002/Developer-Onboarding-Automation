@@ -127,7 +127,7 @@ public class TaskDispatchService
             repository is null && !writesEnvFile ? null : project.GetWorkspaceFolder(),
             repository is null ? null : task.RepositoryFolder ?? InputRules.ToFolderName(repository.Name),
             task.DependencyType, task.SettingKey, verify, variables,
-            task.WorkingFolder, task.OverwriteLocalValues, task.RemoveManagedVariables);
+            task.WorkingFolder, task.OverwriteLocalValues, task.RemoveManagedVariables, task.GitName, task.GitEmail);
     }
 
     private async Task<List<RequiredSoftware>> LoadRequiredSoftwareAsync(int projectId) =>

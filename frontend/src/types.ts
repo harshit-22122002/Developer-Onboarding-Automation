@@ -93,6 +93,7 @@ export interface Repository {
   branch: string
   dependencyType: string
   workingFolder: string
+  isPrivate: boolean
   revision: number
 }
 

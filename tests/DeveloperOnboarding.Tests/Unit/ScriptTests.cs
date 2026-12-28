@@ -59,6 +59,11 @@ public sealed class ScriptTests : IDisposable
     [Theory]
     [InlineData("Npm", "No package.json")]
     [InlineData("DotNet", "No .NET project")]
+    [InlineData("Python", "No requirements.txt")]
+    [InlineData("Yarn", "No package.json")]
+    [InlineData("Pnpm", "No package.json")]
+    [InlineData("Maven", "No pom.xml")]
+    [InlineData("Gradle", "No build.gradle")]
     public void A_missing_dependency_file_fails_the_task(string type, string expected)
     {
         var result = Script("Install-Dependencies.ps1", null, "-Type", type, "-Directory", _root);
@@ -81,10 +86,51 @@ public sealed class ScriptTests : IDisposable
         Assert.Contains("tracked by Git", result.Error);
     }
 
-    private (int ExitCode, string Error) Clone(string url, string branch, string destination) =>
-        Script("Clone-Repository.ps1", null, "-Url", url, "-Branch", branch, "-Destination", destination);
+    [Fact]
+    public void Git_identity_fills_only_missing_values()
+    {
+        var config = Path.Combine(_root, "gitconfig");
+        File.WriteAllText(config, "[user]\n\tname = Existing Name\n");
+        var start = Start("Set-GitIdentity.ps1", "-Name", "Asha Rao", "-Email", "asha@company.test");
+        start.Environment["GIT_CONFIG_GLOBAL"] = config;
 
-    private static (int ExitCode, string Error) Script(string script, string? path, params string[] arguments)
+        var result = Run(start);
+
+        Assert.True(result.ExitCode == 0, result.Error);
+        var saved = File.ReadAllText(config);
+        Assert.Contains("Existing Name", saved);
+        Assert.Contains("asha@company.test", saved);
+    }
+
+    [Fact]
+    public void An_ssh_key_is_created_once_and_reused()
+    {
+        var folder = Path.Combine(_root, "ssh");
+        var created = Run(Start("New-SshKey.ps1", "-Email", "asha@company.test", "-Folder", folder));
+        Assert.True(created.ExitCode == 0, created.Error);
+        var key = File.ReadAllText(Path.Combine(folder, "id_ed25519"));
+
+        var reused = Run(Start("New-SshKey.ps1", "-Email", "asha@company.test", "-Folder", folder));
+
+        Assert.True(reused.ExitCode == 0, reused.Error);
+        Assert.Equal(key, File.ReadAllText(Path.Combine(folder, "id_ed25519")));
+    }
+
+    [Fact]
+    public void Repository_access_is_checked_before_cloning()
+    {
+        var source = Path.Combine(_root, "remote");
+        Git("init", "--initial-branch=main", source);
+        Git("-C", source, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "--allow-empty", "-m", "first");
+        (int ExitCode, string Error) Check(string url, string branch) =>
+            Script("Test-RepositoryAccess.ps1", null, "-Url", url, "-Branch", branch, "-SshFolder", _root);
+
+        Assert.Equal(0, Check(source, "main").ExitCode);
+        Assert.Contains("has no branch", Check(source, "develop").Error);
+        Assert.Contains("Repository access check failed", Check(Path.Combine(_root, "missing"), "main").Error);
+    }
+
+    private static ProcessStartInfo Start(string script, params string[] arguments)
     {
         var start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe"));
         foreach (var argument in new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned", "-File",
@@ -93,6 +139,15 @@ public sealed class ScriptTests : IDisposable
             start.ArgumentList.Add(argument);
         }
 
+        return start;
+    }
+
+    private (int ExitCode, string Error) Clone(string url, string branch, string destination) =>
+        Script("Clone-Repository.ps1", null, "-Url", url, "-Branch", branch, "-Destination", destination);
+
+    private static (int ExitCode, string Error) Script(string script, string? path, params string[] arguments)
+    {
+        var start = Start(script, arguments);
         if (path is not null)
         {
             start.Environment["PATH"] = path;

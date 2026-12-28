@@ -20,7 +20,7 @@ public static class CommandLocator
     {
         var path = SearchPath();
         var extra = DeveloperOnboarding.Shared.SoftwareCatalog.Software
-            .Where(software => Find(software.Command) is null)
+            .Where(software => software.HasCommand && Find(software.Command) is null)
             .Select(software => DeveloperOnboarding.Agent.Scanning.InstalledApps.KnownExecutables(software.Key).FirstOrDefault())
             .OfType<string>()
             .Select(Path.GetDirectoryName);

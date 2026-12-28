@@ -134,7 +134,7 @@ public class UpdateDeveloperRequest : DeveloperProfileRequest
 public record ProjectDto(int ProjectId, string Name, string Description, string Instructions, int DeveloperCount, int RequirementCount, int RepositoryCount);
 
 public record RepositoryDto(int RepositoryId, int ProjectId, string Name, string Url, string Branch, string DependencyType,
-    string WorkingFolder = "", int Revision = 0);
+    string WorkingFolder = "", int Revision = 0, bool IsPrivate = false);
 
 public record RequirementDto(int RequirementId, int ProjectId, string Category, string SoftwareKey, string SoftwareName, string RequiredVersion, string VersionRule, string ApprovedSource,
     int Revision = 0, List<string>? Warnings = null);
@@ -201,11 +201,13 @@ public class SaveRepositoryRequest
     [StringLength(100, ErrorMessage = "Branch can be at most 100 characters.")]
     public string? Branch { get; set; }
 
-    [StringLength(20, ErrorMessage = "Dependency type must be None, Npm or DotNet.")]
+    [StringLength(20, ErrorMessage = "Choose a dependency type from the list.")]
     public string? DependencyType { get; set; }
 
     [StringLength(200, ErrorMessage = "Working folder can be at most 200 characters.")]
     public string? WorkingFolder { get; set; }
+
+    public bool IsPrivate { get; set; }
 
     public int? Revision { get; set; }
 }

@@ -26,7 +26,7 @@ public class ProjectRepositoryService
 
     public static RepositoryDto ToDto(Repository repository) =>
         new(repository.RepositoryId, repository.ProjectId, repository.Name, repository.Url, repository.Branch,
-            repository.DependencyType, repository.WorkingFolder, repository.Revision);
+            repository.DependencyType, repository.WorkingFolder, repository.Revision, repository.IsPrivate);
 
     public async Task<RepositoryDto> AddAsync(int projectId, SaveRepositoryRequest request)
     {
@@ -76,7 +76,34 @@ public class ProjectRepositoryService
     private async Task SaveAsync(int projectId)
     {
         await _repositories.SaveAsync();
+        await SkipUnusedGitSetupAsync(projectId);
         await _changes.RefreshProgressAsync(projectId);
+    }
+
+    private async Task SkipUnusedGitSetupAsync(int projectId)
+    {
+        var privateUrls = await _repositories.Query()
+            .Where(repository => repository.ProjectId == projectId && repository.IsPrivate)
+            .Select(repository => repository.Url)
+            .ToListAsync();
+        var needsIdentity = privateUrls.Count > 0;
+        var needsKey = privateUrls.Any(InputRules.IsSshRepository);
+        if (needsIdentity && needsKey)
+        {
+            return;
+        }
+
+        var tasks = await _tasks.Query()
+            .Where(task => task.Plan.ProjectId == projectId
+                && (task.Status == TaskStates.AwaitingApproval || task.Status == TaskStates.Approved)
+                && ((!needsIdentity && task.ActionType == TaskActions.SetGitIdentity)
+                    || (!needsKey && task.ActionType == TaskActions.CreateSshKey)))
+            .ToListAsync();
+        if (tasks.Count > 0)
+        {
+            tasks.ForEach(task => task.Skip("No private repository needs this Git setup any more."));
+            await _tasks.SaveAsync();
+        }
     }
 
     private async Task InvalidateTasksAsync(RepositoryDto before, Repository repository)
@@ -85,7 +112,8 @@ public class ProjectRepositoryService
             StringComparison.OrdinalIgnoreCase);
         var targetChanged = folderChanged || before.Url != repository.Url || before.Branch != repository.Branch;
         var dependenciesChanged = before.DependencyType != repository.DependencyType || before.WorkingFolder != repository.WorkingFolder;
-        if (!targetChanged && !dependenciesChanged)
+        var accessChanged = before.IsPrivate != repository.IsPrivate;
+        if (!targetChanged && !dependenciesChanged && !accessChanged)
         {
             return;
         }
@@ -93,6 +121,10 @@ public class ProjectRepositoryService
         if (targetChanged)
         {
             await SkipTasksAsync(repository.RepositoryId, "The repository was changed.");
+        }
+        else if (accessChanged)
+        {
+            await SkipTasksAsync(repository.RepositoryId, "The repository's access setting was changed.");
         }
         else
         {
@@ -152,7 +184,7 @@ public class ProjectRepositoryService
 
         if (!DependencyTypes.All.Contains(dependencyType))
         {
-            throw AppException.Invalid("dependencyType", "Dependency type must be None, Npm or DotNet.");
+            throw AppException.Invalid("dependencyType", "Choose a dependency type from the list.");
         }
 
         if (!InputRules.IsValidSubfolder(workingFolder))
@@ -165,5 +197,6 @@ public class ProjectRepositoryService
         repository.Branch = branch;
         repository.DependencyType = dependencyType;
         repository.WorkingFolder = dependencyType == DependencyTypes.None ? string.Empty : workingFolder;
+        repository.IsPrivate = request.IsPrivate;
     }
 }

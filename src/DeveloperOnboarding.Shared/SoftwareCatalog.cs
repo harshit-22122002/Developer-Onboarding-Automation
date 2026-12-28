@@ -5,6 +5,8 @@
 /// version line. "{major}" and "{minor}" are replaced with the required parts.</param>
 /// <param name="SideBySide">True when versions can be installed next to each other. Otherwise an older version cannot
 /// replace a newer one until the newer one is uninstalled.</param>
+/// <param name="Command">Command that reports the version. Empty for desktop apps that are found in Windows' installed apps.</param>
+/// <param name="PackagesByMajor">Package for each major version, when winget names them differently.</param>
 public record SoftwareDefinition(
     string Key,
     string Name,
@@ -14,7 +16,11 @@ public record SoftwareDefinition(
     string[] VersionArguments,
     string? VersionedWingetId = null,
     bool SideBySide = false,
-    VersionRange? Available = null);
+    VersionRange? Available = null,
+    IReadOnlyDictionary<int, string>? PackagesByMajor = null)
+{
+    public bool HasCommand => Command.Length > 0;
+}
 
 /// <summary>Versions the approved installer is known to provide. Update these as new releases appear.</summary>
 public record VersionRange(string Oldest, string Newest, int[]? Majors = null)
@@ -67,6 +73,19 @@ public static class SoftwareCatalog
     public const string VsCode = "vscode";
     public const string Python = "python";
     public const string Docker = "docker";
+    public const string Java = "java";
+    public const string Go = "go";
+    public const string PostgreSql = "postgresql";
+    public const string SqlServer = "sqlserver";
+    public const string Redis = "redis";
+    public const string VisualStudio = "visualstudio";
+    public const string IntelliJ = "intellij";
+    public const string PyCharm = "pycharm";
+    public const string Rider = "rider";
+    public const string WebStorm = "webstorm";
+    public const string Postman = "postman";
+    public const string Yarn = "yarn";
+    public const string Pnpm = "pnpm";
 
     public static readonly IReadOnlyList<SoftwareDefinition> Software = new[]
     {
@@ -83,7 +102,46 @@ public static class SoftwareCatalog
         new SoftwareDefinition(Python, "Python", "Python.Python.3.13", "python.org (winget)", "python", new[] { "--version" }, VersionedWingetId: "Python.Python.{major}.{minor}", SideBySide: true,
             Available: new VersionRange("3.0", "3.15")),
         new SoftwareDefinition(Docker, "Docker Desktop", "Docker.DockerDesktop", "Docker (winget)", "docker", new[] { "--version" },
-            Available: new VersionRange("2.3", "4"))
+            Available: new VersionRange("2.3", "4")),
+        new SoftwareDefinition(Java, "Java (JDK)", "EclipseAdoptium.Temurin.21.JDK", "Eclipse Temurin (winget)", "javac", new[] { "-version" },
+            VersionedWingetId: "EclipseAdoptium.Temurin.{major}.JDK", SideBySide: true,
+            Available: new VersionRange("8", "25", new[] { 8, 11, 17, 21, 25 })),
+        new SoftwareDefinition(Go, "Go", "GoLang.Go", "Go (winget)", "go", new[] { "version" },
+            Available: new VersionRange("1.17", "1")),
+        new SoftwareDefinition(PostgreSql, "PostgreSQL", "PostgreSQL.PostgreSQL.17", "PostgreSQL (winget)", "psql", new[] { "--version" },
+            VersionedWingetId: "PostgreSQL.PostgreSQL.{major}", SideBySide: true,
+            Available: new VersionRange("13", "18", new[] { 13, 14, 15, 16, 17, 18 })),
+        new SoftwareDefinition(SqlServer, "SQL Server Express", "Microsoft.SQLServer.2025.Express", "Microsoft (winget)", "", [],
+            SideBySide: true, Available: new VersionRange("15", "17", new[] { 15, 16, 17 }),
+            PackagesByMajor: new Dictionary<int, string>
+            {
+                [15] = "Microsoft.SQLServer.2019.Express",
+                [16] = "Microsoft.SQLServer.2022.Express",
+                [17] = "Microsoft.SQLServer.2025.Express"
+            }),
+        new SoftwareDefinition(Redis, "Redis (Memurai Developer)", "Memurai.MemuraiDeveloper", "Memurai (winget)", "memurai", new[] { "--version" },
+            Available: new VersionRange("2.0", "4")),
+        new SoftwareDefinition(VisualStudio, "Visual Studio Community", "Microsoft.VisualStudio.Community", "Microsoft (winget)", "", [],
+            SideBySide: true, Available: new VersionRange("17", "18", new[] { 17, 18 }),
+            PackagesByMajor: new Dictionary<int, string>
+            {
+                [17] = "Microsoft.VisualStudio.2022.Community",
+                [18] = "Microsoft.VisualStudio.Community"
+            }),
+        new SoftwareDefinition(IntelliJ, "IntelliJ IDEA", "JetBrains.IntelliJIDEA", "JetBrains (winget)", "", [],
+            Available: new VersionRange("2025.3", "2026")),
+        new SoftwareDefinition(PyCharm, "PyCharm", "JetBrains.PyCharm", "JetBrains (winget)", "", [],
+            Available: new VersionRange("2025.1", "2026")),
+        new SoftwareDefinition(Rider, "JetBrains Rider", "JetBrains.Rider", "JetBrains (winget)", "", [],
+            Available: new VersionRange("2021.2", "2026")),
+        new SoftwareDefinition(WebStorm, "WebStorm", "JetBrains.WebStorm", "JetBrains (winget)", "", [],
+            Available: new VersionRange("2020.3", "2026")),
+        new SoftwareDefinition(Postman, "Postman", "Postman.Postman", "Postman (winget)", "", [],
+            Available: new VersionRange("9.31", "12")),
+        new SoftwareDefinition(Yarn, "Yarn", "Yarn.Yarn", "Yarn (winget)", "yarn", new[] { "--version" },
+            Available: new VersionRange("1.22", "1")),
+        new SoftwareDefinition(Pnpm, "pnpm", "pnpm.pnpm", "pnpm (winget)", "pnpm", new[] { "--version" },
+            Available: new VersionRange("6.12", "12"))
     };
 
     public static readonly IReadOnlyList<SettingDefinition> Settings = new[]

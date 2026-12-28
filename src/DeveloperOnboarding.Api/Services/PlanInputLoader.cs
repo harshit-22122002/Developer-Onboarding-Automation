@@ -12,14 +12,16 @@ public record PlanInput(Device Device, Project Project, EnvironmentScan Scan);
 public class PlanInputLoader
 {
     private readonly IRepository<Project> _projects;
+    private readonly IRepository<Developer> _developers;
     private readonly DeviceService _devices;
     private readonly EnvironmentService _environment;
     private readonly OnboardingPolicy _policy;
 
-    public PlanInputLoader(IRepository<Project> projects, DeviceService devices, EnvironmentService environment,
-        IOptions<OnboardingPolicy> policy)
+    public PlanInputLoader(IRepository<Project> projects, IRepository<Developer> developers, DeviceService devices,
+        EnvironmentService environment, IOptions<OnboardingPolicy> policy)
     {
         _projects = projects;
+        _developers = developers;
         _devices = devices;
         _environment = environment;
         _policy = policy.Value;
@@ -45,6 +47,12 @@ public class PlanInputLoader
 
         return new PlanInput(device, project, scan);
     }
+
+    public Task<GitIdentity> LoadGitIdentityAsync(int developerId) =>
+        _developers.Query()
+            .Where(developer => developer.DeveloperId == developerId)
+            .Select(developer => new GitIdentity(developer.FullName, developer.User.Email))
+            .FirstAsync();
 
     public Task<Project?> LoadProjectAsync(int projectId, int developerId) =>
         _projects.Query()

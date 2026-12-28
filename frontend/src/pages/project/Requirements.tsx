@@ -111,7 +111,9 @@ function RequirementDrawer({
   const taken = new Set(
     items.filter((other) => other.requirementId !== item?.requirementId).map((other) => other.softwareKey),
   )
-  const options: CatalogOption[] = isSetting ? catalog.settings : catalog.software
+  const options: CatalogOption[] = isSetting
+    ? catalog.settings
+    : [...catalog.software].sort((a, b) => a.name.localeCompare(b.name))
   const setting = isSetting ? catalog.settings.find((option) => option.key === form.softwareKey) : undefined
   const software = isSetting ? undefined : catalog.software.find((option) => option.key === form.softwareKey)
   const needsVersion = !isSetting && form.versionRule !== 'Latest'

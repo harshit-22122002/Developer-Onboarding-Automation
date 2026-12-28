@@ -56,7 +56,10 @@ public class PlanService
 
         var fingerprint = PlanBuilder.ProjectFingerprint(project);
         var cleanUp = project.EnvironmentVariables.Count == 0 && await HasWrittenEnvFileAsync(deviceId, projectId);
-        var tasks = cleanUp ? PlanBuilder.BuildTasksWithEnvCleanup(scan, project) : PlanBuilder.BuildTasks(scan, project);
+        var identity = await _inputs.LoadGitIdentityAsync(developerId);
+        var tasks = cleanUp
+            ? PlanBuilder.BuildTasksWithEnvCleanup(scan, project, identity)
+            : PlanBuilder.BuildTasks(scan, project, identity);
 
         // The AI can take seconds, so the current plan is read only afterwards: the agent may claim a task meanwhile.
         var explanation = await _ai.DescribePlanAsync(project.Name, scan.OperatingSystem, tasks);

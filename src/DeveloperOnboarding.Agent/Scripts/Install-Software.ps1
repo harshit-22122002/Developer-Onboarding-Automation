@@ -15,7 +15,8 @@ if ($ExactVersion) {
     # winget lists the newest version first.
     $match = & winget show --id $PackageId --exact --source winget --versions --accept-source-agreements --disable-interactivity |
         ForEach-Object { "$_".Trim() } |
-        Where-Object { $_ -match '^\d+(\.\d+)*$' -and ($_ -eq $ExactVersion -or $_.StartsWith("$ExactVersion.")) } |
+        # Some packages add a build suffix, such as 17.12-4.
+        Where-Object { $_ -match '^(\d+(\.\d+)*)(-\d+)?$' -and ($Matches[1] -eq $ExactVersion -or $Matches[1].StartsWith("$ExactVersion.")) } |
         Select-Object -First 1
     if (-not $match) {
         [Console]::Error.WriteLine("The approved source has no version $ExactVersion of $PackageId.")

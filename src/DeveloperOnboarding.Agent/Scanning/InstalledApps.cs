@@ -22,9 +22,128 @@ public static class InstalledApps
             SoftwareCatalog.VsCode => new[] { Path.Combine(LocalAppData, @"Programs\Microsoft VS Code\bin\code.cmd"), Path.Combine(ProgramFiles, @"Microsoft VS Code\bin\code.cmd") },
             SoftwareCatalog.Python => PythonExecutables(),
             SoftwareCatalog.Docker => new[] { Path.Combine(ProgramFiles, @"Docker\Docker\resources\bin\docker.exe") },
+            SoftwareCatalog.Java => JavaCompilers(),
+            SoftwareCatalog.Go => new[] { Path.Combine(ProgramFiles, @"Go\bin\go.exe") },
+            SoftwareCatalog.PostgreSql => InSubfolders(Path.Combine(ProgramFiles, "PostgreSQL"), @"bin\psql.exe"),
+            SoftwareCatalog.Redis => new[] { Path.Combine(ProgramFiles, @"Memurai\memurai.exe") },
+            SoftwareCatalog.Yarn => new[] { Path.Combine(ProgramFilesX86, @"Yarn\bin\yarn.cmd"), Path.Combine(ProgramFiles, @"Yarn\bin\yarn.cmd") },
+            SoftwareCatalog.Pnpm => new[] { Path.Combine(LocalAppData, @"pnpm\pnpm.exe") },
             _ => Array.Empty<string>()
         };
         return candidates.Where(File.Exists);
+    }
+
+    private static IEnumerable<string> InSubfolders(string root, string relative) =>
+        Directory.Exists(root)
+            ? Directory.EnumerateDirectories(root).OrderByDescending(directory => directory, StringComparer.OrdinalIgnoreCase)
+                .Select(directory => Path.Combine(directory, relative))
+            : Array.Empty<string>();
+
+    private static IEnumerable<string> JavaCompilers()
+    {
+        var home = Environment.GetEnvironmentVariable("JAVA_HOME", EnvironmentVariableTarget.Machine)
+            ?? Environment.GetEnvironmentVariable("JAVA_HOME", EnvironmentVariableTarget.User);
+        var vendors = new[] { "Eclipse Adoptium", "Java", "Amazon Corretto", "Zulu" }
+            .SelectMany(vendor => InSubfolders(Path.Combine(ProgramFiles, vendor), @"bin\javac.exe"));
+        var microsoft = Path.Combine(ProgramFiles, "Microsoft");
+        var microsoftJdks = Directory.Exists(microsoft)
+            ? Directory.EnumerateDirectories(microsoft, "jdk*").Select(directory => Path.Combine(directory, @"bin\javac.exe"))
+            : Array.Empty<string>();
+        var configured = string.IsNullOrWhiteSpace(home) ? Array.Empty<string>() : new[] { Path.Combine(home, @"bin\javac.exe") };
+        return configured.Concat(vendors).Concat(microsoftJdks);
+    }
+
+    /// <summary>Versions of desktop apps, read without starting them.</summary>
+    public static IReadOnlyList<string> DesktopVersions(string key)
+    {
+        if (key == SoftwareCatalog.SqlServer)
+        {
+            return SqlServerVersions();
+        }
+
+        var registered = RegistryVersions(key);
+        if (registered.Count > 0)
+        {
+            return registered;
+        }
+
+        return key switch
+        {
+            SoftwareCatalog.Postman => PostmanVersions(),
+            SoftwareCatalog.IntelliJ => JetBrainsVersions("IntelliJ IDEA"),
+            SoftwareCatalog.PyCharm => JetBrainsVersions("PyCharm"),
+            SoftwareCatalog.Rider => JetBrainsVersions("Rider"),
+            SoftwareCatalog.WebStorm => JetBrainsVersions("WebStorm"),
+            _ => Array.Empty<string>()
+        };
+    }
+
+    /// <summary>Any SQL Server database engine instance meets the requirement.</summary>
+    private static IReadOnlyList<string> SqlServerVersions()
+    {
+        var versions = new List<string>();
+        try
+        {
+            using var root = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
+            using var server = root.OpenSubKey(@"SOFTWARE\Microsoft\Microsoft SQL Server");
+            using var instances = server?.OpenSubKey(@"Instance Names\SQL");
+            foreach (var name in instances?.GetValueNames() ?? Array.Empty<string>())
+            {
+                if (instances!.GetValue(name) is not string id)
+                {
+                    continue;
+                }
+
+                using var setup = server!.OpenSubKey($@"{id}\Setup");
+                if (VersionRules.ExtractVersion(setup?.GetValue("Version") as string) is { } version)
+                {
+                    versions.Add(version);
+                }
+            }
+        }
+        catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException)
+        {
+            // An unreadable key is treated as no installation.
+        }
+
+        return versions.Distinct().ToList();
+    }
+
+    private static IReadOnlyList<string> PostmanVersions()
+    {
+        var root = Path.Combine(LocalAppData, "Postman");
+        return !Directory.Exists(root)
+            ? Array.Empty<string>()
+            : Directory.EnumerateDirectories(root, "app-*")
+                .Select(directory => VersionRules.ExtractVersion(Path.GetFileName(directory)))
+                .OfType<string>()
+                .OrderByDescending(version => Version.TryParse(version, out var parsed) ? parsed : new Version())
+                .Take(1)
+                .ToList();
+    }
+
+    /// <summary>JetBrains Toolbox installs may not appear in Windows' installed apps.</summary>
+    private static IReadOnlyList<string> JetBrainsVersions(string product)
+    {
+        var versions = new List<string>();
+        foreach (var info in InSubfolders(Path.Combine(LocalAppData, "Programs"), "product-info.json").Where(File.Exists))
+        {
+            try
+            {
+                using var json = System.Text.Json.JsonDocument.Parse(File.ReadAllText(info));
+                if (json.RootElement.TryGetProperty("name", out var name) && name.GetString()?.Contains(product, StringComparison.OrdinalIgnoreCase) == true
+                    && json.RootElement.TryGetProperty("version", out var version) && VersionRules.ExtractVersion(version.GetString()) is { } found)
+                {
+                    versions.Add(found);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidOperationException)
+            {
+                // An unreadable file only removes this fallback.
+            }
+        }
+
+        return versions.Distinct().ToList();
     }
 
     private static IEnumerable<string> PythonExecutables() =>
@@ -80,6 +199,18 @@ public static class InstalledApps
         return versions.Distinct().ToList();
     }
 
+    /// <summary>JetBrains installers list a build number such as 252.25557, while the product version is in the name.</summary>
+    private static string? JetBrainsVersion(string name, string? displayVersion, string pattern)
+    {
+        if (!Regex.IsMatch(name, pattern, RegexOptions.IgnoreCase))
+        {
+            return null;
+        }
+
+        return new[] { VersionRules.ExtractVersion(name), VersionRules.ExtractVersion(displayVersion) }
+            .FirstOrDefault(version => VersionRules.Major(version) >= 2000);
+    }
+
     public static string? FromRegistryEntry(string key, string? displayName, string? displayVersion)
     {
         if (string.IsNullOrWhiteSpace(displayName))
@@ -100,6 +231,18 @@ public static class InstalledApps
             SoftwareCatalog.MySql => Listed(@"^MySQL Server [\d.]+$"),
             SoftwareCatalog.Python => Embedded(@"^Python (\d+\.\d+\.\d+)( \(\d+-bit\))?$"),
             SoftwareCatalog.DotNetSdk => Embedded(@"^Microsoft \.NET SDK (\d+\.\d+\.\d+)"),
+            SoftwareCatalog.Java => Embedded(@"^(?:Eclipse Temurin JDK with Hotspot|Java\(TM\) SE Development Kit|Java SE Development Kit|Microsoft Build of OpenJDK)\s+(\d+(?:\.\d+)*)"),
+            SoftwareCatalog.Go => Embedded(@"^Go Programming Language \S+ go(\d+(?:\.\d+)+)$"),
+            SoftwareCatalog.PostgreSql => Listed(@"^PostgreSQL \d+(\.\d+)?$"),
+            SoftwareCatalog.Redis => Listed(@"^Memurai( Developer)?$"),
+            SoftwareCatalog.VisualStudio => Listed(@"^Visual Studio (Community|Professional|Enterprise)( \d{4})?$"),
+            SoftwareCatalog.IntelliJ => JetBrainsVersion(name, displayVersion, @"^(JetBrains )?IntelliJ IDEA( (Community|Ultimate)( Edition)?)?( \d[\d.]*)?$"),
+            SoftwareCatalog.PyCharm => JetBrainsVersion(name, displayVersion, @"^(JetBrains )?PyCharm( (Community|Professional)( Edition)?)?( \d[\d.]*)?$"),
+            SoftwareCatalog.Rider => JetBrainsVersion(name, displayVersion, @"^(JetBrains )?Rider( \d[\d.]*)?$"),
+            SoftwareCatalog.WebStorm => JetBrainsVersion(name, displayVersion, @"^(JetBrains )?WebStorm( \d[\d.]*)?$"),
+            SoftwareCatalog.Postman => Listed(@"^Postman( (x64|x86|arm64))?( \d[\d.]*)?$"),
+            SoftwareCatalog.Yarn => Listed(@"^Yarn$"),
+            SoftwareCatalog.Pnpm => Listed(@"^pnpm$"),
             _ => null
         };
     }

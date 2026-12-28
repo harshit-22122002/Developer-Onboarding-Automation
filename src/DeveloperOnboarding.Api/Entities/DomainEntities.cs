@@ -108,8 +108,11 @@ public class Repository
     public string Branch { get; set; } = "main";
     public string DependencyType { get; set; } = DependencyTypes.None;
 
-    /// <summary>Folder inside the repository that holds package.json or the .NET project. Empty for the root.</summary>
+    /// <summary>Folder inside the repository that holds the dependency file. Empty for the root.</summary>
     public string WorkingFolder { get; set; } = string.Empty;
+
+    /// <summary>Private repositories get Git setup and an access check before cloning.</summary>
+    public bool IsPrivate { get; set; }
     public int Revision { get; set; }
     public Project Project { get; set; } = null!;
 }
@@ -246,6 +249,10 @@ public partial class OnboardingTask
     public string? Branch { get; set; }
     public string? DependencyType { get; set; }
     public string? SettingKey { get; set; }
+
+    /// <summary>The developer's Git identity as shown for approval.</summary>
+    public string? GitName { get; set; }
+    public string? GitEmail { get; set; }
 
     /// <summary>Fingerprint of the environment variables a WriteEnvFile task was built from.</summary>
     public string? EnvironmentVariablesHash { get; set; }
