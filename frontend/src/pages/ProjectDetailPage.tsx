@@ -94,7 +94,9 @@ export default function ProjectDetailPage() {
             ))}
           </div>
           <div role="tabpanel" className="stack">
-            {tab === 'software' ? <Requirements {...section} items={data.requirements} catalog={catalog.data} /> : null}
+            {tab === 'software' ? (
+              <Requirements {...section} items={data.requirements} catalog={catalog.data} projectName={data.name} />
+            ) : null}
             {tab === 'repositories' ? (
               <Repositories
                 {...section}

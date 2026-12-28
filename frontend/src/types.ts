@@ -110,6 +110,22 @@ export interface Requirement {
   warnings?: string[] | null
 }
 
+export type TemplateRequirement = Omit<Requirement, 'requirementId' | 'projectId' | 'revision' | 'warnings'>
+
+export interface SetupTemplate {
+  setupTemplateId: number
+  name: string
+  description: string
+  requirements: TemplateRequirement[]
+  revision: number
+  createdAt: string
+}
+
+export interface ApplyTemplateResult {
+  added: number
+  skipped: string[]
+}
+
 export interface AssignedDeveloper {
   developerId: number
   fullName: string

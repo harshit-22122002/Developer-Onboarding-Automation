@@ -21,6 +21,7 @@ public class ProjectService
     private readonly EnvironmentVariableService _environmentVariables;
     private readonly ProjectChangeService _changes;
     private readonly NotificationService _notifications;
+    private readonly TemplateService _templates;
 
     public ProjectService(
         IRepository<Project> projects,
@@ -32,8 +33,10 @@ public class ProjectService
         OnboardingProgressService progress,
         EnvironmentVariableService environmentVariables,
         ProjectChangeService changes,
-        NotificationService notifications)
+        NotificationService notifications,
+        TemplateService templates)
     {
+        _templates = templates;
         _projects = projects;
         _assignments = assignments;
         _plans = plans;
@@ -91,6 +94,10 @@ public class ProjectService
         var project = new Project();
         await ApplyAsync(project, request);
         project.FolderName = await NewFolderAsync(project.Name);
+        if (request.TemplateId is { } templateId)
+        {
+            project.Requirements = await _templates.CopyForNewProjectAsync(templateId);
+        }
         _projects.Add(project);
         await _projects.SaveAsync();
         return await GetDetailAsync(project.ProjectId);

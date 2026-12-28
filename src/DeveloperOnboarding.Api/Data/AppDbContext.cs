@@ -44,6 +44,8 @@ public class AppDbContext : DbContext
     public DbSet<DeveloperProject> DeveloperProjects => Set<DeveloperProject>();
     public DbSet<Repository> Repositories => Set<Repository>();
     public DbSet<ProjectRequirement> Requirements => Set<ProjectRequirement>();
+    public DbSet<SetupTemplate> SetupTemplates => Set<SetupTemplate>();
+    public DbSet<TemplateRequirement> TemplateRequirements => Set<TemplateRequirement>();
     public DbSet<EnvironmentVariable> EnvironmentVariables => Set<EnvironmentVariable>();
     public DbSet<PairingCode> PairingCodes => Set<PairingCode>();
     public DbSet<Device> Devices => Set<Device>();
@@ -148,6 +150,28 @@ public class AppDbContext : DbContext
             entity.Property(item => item.ApprovedSource).HasMaxLength(200);
             entity.Property(item => item.Revision).IsConcurrencyToken();
             entity.HasIndex(item => new { item.ProjectId, item.SoftwareKey }).IsUnique();
+        });
+
+        model.Entity<SetupTemplate>(entity =>
+        {
+            entity.HasKey(item => item.SetupTemplateId);
+            entity.Property(item => item.Name).HasMaxLength(100);
+            entity.Property(item => item.Description).HasMaxLength(500);
+            entity.Property(item => item.Revision).IsConcurrencyToken();
+            entity.HasIndex(item => item.Name).IsUnique();
+        });
+
+        model.Entity<TemplateRequirement>(entity =>
+        {
+            entity.HasKey(item => item.TemplateRequirementId);
+            entity.Property(item => item.Category).HasMaxLength(20);
+            entity.Property(item => item.SoftwareKey).HasMaxLength(50);
+            entity.Property(item => item.SoftwareName).HasMaxLength(100);
+            entity.Property(item => item.RequiredVersion).HasMaxLength(30);
+            entity.Property(item => item.VersionRule).HasMaxLength(20);
+            entity.Property(item => item.ApprovedSource).HasMaxLength(200);
+            entity.HasIndex(item => new { item.SetupTemplateId, item.SoftwareKey }).IsUnique();
+            entity.HasOne(item => item.Template).WithMany(template => template.Requirements).HasForeignKey(item => item.SetupTemplateId);
         });
 
         model.Entity<EnvironmentVariable>(entity =>

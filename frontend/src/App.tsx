@@ -28,6 +28,7 @@ import RegisterPage from './pages/RegisterPage'
 import SetupPlanPage from './pages/SetupPlanPage'
 import TaskDetailPage from './pages/TaskDetailPage'
 import TasksPage from './pages/TasksPage'
+import TemplatesPage from './pages/TemplatesPage'
 import type { Role } from './types'
 import './App.css'
 
@@ -52,6 +53,7 @@ const ROLE_ROUTES: Record<Role, RouteEntry[]> = {
     ['/admin/developers', DevelopersPage],
     ['/admin/projects', ProjectsPage],
     ['/admin/projects/:id', ProjectDetailPage],
+    ['/admin/templates', TemplatesPage],
     ['/admin/devices', DevicesPage],
     ['/admin/tasks', TasksPage],
     ['/admin/tasks/:id', TaskDetailPage],

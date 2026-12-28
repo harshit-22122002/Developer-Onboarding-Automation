@@ -850,6 +850,39 @@ namespace DeveloperOnboarding.Api.Data.Migrations
                     b.ToTable("AIPlans", (string)null);
                 });
 
+            modelBuilder.Entity("DeveloperOnboarding.Api.Entities.SetupTemplate", b =>
+                {
+                    b.Property<int>("SetupTemplateId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("SetupTemplateId"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<int>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("int");
+
+                    b.HasKey("SetupTemplateId");
+
+                    b.HasIndex("Name")
+                        .IsUnique();
+
+                    b.ToTable("SetupTemplates");
+                });
+
             modelBuilder.Entity("DeveloperOnboarding.Api.Entities.TaskApproval", b =>
                 {
                     b.Property<int>("ApprovalId")
@@ -940,6 +973,55 @@ namespace DeveloperOnboarding.Api.Data.Migrations
                     b.HasIndex("TaskId");
 
                     b.ToTable("TaskExecutionLogs");
+                });
+
+            modelBuilder.Entity("DeveloperOnboarding.Api.Entities.TemplateRequirement", b =>
+                {
+                    b.Property<int>("TemplateRequirementId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("TemplateRequirementId"));
+
+                    b.Property<string>("ApprovedSource")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("RequiredVersion")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<int>("SetupTemplateId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("SoftwareKey")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("SoftwareName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("VersionRule")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.HasKey("TemplateRequirementId");
+
+                    b.HasIndex("SetupTemplateId", "SoftwareKey")
+                        .IsUnique();
+
+                    b.ToTable("TemplateRequirements");
                 });
 
             modelBuilder.Entity("DeveloperOnboarding.Api.Entities.User", b =>
@@ -1201,6 +1283,17 @@ namespace DeveloperOnboarding.Api.Data.Migrations
                     b.Navigation("Task");
                 });
 
+            modelBuilder.Entity("DeveloperOnboarding.Api.Entities.TemplateRequirement", b =>
+                {
+                    b.HasOne("DeveloperOnboarding.Api.Entities.SetupTemplate", "Template")
+                        .WithMany("Requirements")
+                        .HasForeignKey("SetupTemplateId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Template");
+                });
+
             modelBuilder.Entity("DeveloperOnboarding.Api.Entities.User", b =>
                 {
                     b.HasOne("DeveloperOnboarding.Api.Entities.Role", "Role")
@@ -1261,6 +1354,11 @@ namespace DeveloperOnboarding.Api.Data.Migrations
             modelBuilder.Entity("DeveloperOnboarding.Api.Entities.SetupPlan", b =>
                 {
                     b.Navigation("Tasks");
+                });
+
+            modelBuilder.Entity("DeveloperOnboarding.Api.Entities.SetupTemplate", b =>
+                {
+                    b.Navigation("Requirements");
                 });
 
             modelBuilder.Entity("DeveloperOnboarding.Api.Entities.User", b =>

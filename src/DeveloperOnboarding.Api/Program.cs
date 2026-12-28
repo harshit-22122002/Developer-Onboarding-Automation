@@ -79,6 +79,7 @@ builder.Services.AddScoped<ProjectService>();
 builder.Services.AddScoped<ProjectAssignmentService>();
 builder.Services.AddScoped<ProjectRepositoryService>();
 builder.Services.AddScoped<RequirementService>();
+builder.Services.AddScoped<TemplateService>();
 var dataProtection = builder.Services.AddDataProtection().SetApplicationName("DeveloperOnboarding");
 if (builder.Configuration["DataProtection:KeysPath"] is { Length: > 0 } keysPath)
 {

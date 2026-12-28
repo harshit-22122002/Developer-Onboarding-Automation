@@ -179,7 +179,7 @@ public class RequirementService
         }
     }
 
-    private static void Apply(ProjectRequirement requirement, SaveRequirementRequest request)
+    public static void Apply(ProjectRequirement requirement, SaveRequirementRequest request)
     {
         var category = string.IsNullOrWhiteSpace(request.Category) ? ProjectRequirement.SoftwareCategory : request.Category;
         if (category == ProjectRequirement.SettingCategory)

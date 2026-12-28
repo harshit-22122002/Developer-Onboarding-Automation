@@ -4,6 +4,7 @@ import type { Catalog, CatalogOption, Requirement } from '../../types'
 import { Drawer, Empty, IconButton, Panel, Table, Tile, AddButton } from '../../ui'
 import { required, version } from '../../validation'
 import { useEditor, useEditorForm } from './section'
+import { TemplateActions } from './TemplateActions'
 import type { EditorProps, SectionProps } from './section'
 
 const RULE_LABELS: Record<string, string> = {
@@ -15,8 +16,9 @@ const RULE_LABELS: Record<string, string> = {
 export function Requirements({
   items,
   catalog,
+  projectName,
   ...section
-}: SectionProps & { items: Requirement[]; catalog: Catalog }) {
+}: SectionProps & { items: Requirement[]; catalog: Catalog; projectName: string }) {
   const editor = useEditor<Requirement>(section.action)
 
   function remove(item: Requirement) {
@@ -30,7 +32,12 @@ export function Requirements({
         flush
         title="Software requirements"
         subtitle="The agent checks for these and installs anything missing."
-        actions={<AddButton onClick={() => editor.open('new')}>Add software</AddButton>}
+        actions={
+          <>
+            <TemplateActions section={section} projectName={projectName} items={items} catalog={catalog} />
+            <AddButton onClick={() => editor.open('new')}>Add software</AddButton>
+          </>
+        }
       >
         {items.length === 0 ? (
           <Empty>No software requirements yet.</Empty>

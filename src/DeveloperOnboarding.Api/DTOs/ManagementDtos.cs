@@ -187,6 +187,9 @@ public class SaveProjectRequest
     [StringLength(4000, ErrorMessage = "Instructions can be at most 4000 characters.")]
     public string? Instructions { get; set; }
 
+    /// <summary>Used only when creating a project: its requirements are copied from this template.</summary>
+    public int? TemplateId { get; set; }
+
     public int? Revision { get; set; }
 }
 

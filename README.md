@@ -126,6 +126,10 @@ Repositories can install dependencies with npm, Yarn, pnpm, .NET, Python (pip in
 
 Mark a repository as **Private** to add Git setup to the plan. The agent fills in the developer's Git name and email when they are empty, prepares an SSH key for `git@` URLs and shows its public key, and checks access before cloning.
 
+## Setup templates
+
+Administrators create reusable sets of requirements on the **Templates** page or with **Save as template** on a project. A template can be chosen when creating a project or applied to an existing one. Requirements a project already has for the same software are kept, and later template edits do not change projects.
+
 ## Safety model
 
 - Executable tasks come only from the backend's comparison of a scan with project requirements. Gemini writes explanations; it cannot add tasks or change parameters.

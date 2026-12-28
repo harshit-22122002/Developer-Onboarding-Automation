@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import type { SubmitEvent } from 'react'
-import { TextArea, TextField, useValidation } from './forms'
-import type { Project, ProjectDetail } from './types'
+import { SelectField, TextArea, TextField, useValidation } from './forms'
+import { summarizeTemplate } from './templates'
+import type { Project, ProjectDetail, SetupTemplate } from './types'
 import { Drawer, Messages, Panel } from './ui'
 import { send } from './api'
 import { useAction, useApi } from './hooks'
@@ -10,11 +11,14 @@ import { check, folderName, maxLength, meaningful, required, singleLine, uniqueN
 function useProjectForm(project: ProjectDetail | undefined, onSaved: (projectId: number) => void) {
   const action = useAction()
   const projects = useApi<Project[]>('/api/projects')
+  const templates = useApi<SetupTemplate[]>(project ? null : '/api/templates')
   const [form, setForm] = useState({
     name: project?.name ?? '',
     description: project?.description ?? '',
     instructions: project?.instructions ?? '',
+    templateId: '',
   })
+  const template = templates.data?.find((item) => String(item.setupTemplateId) === form.templateId)
   const others = (projects.data ?? []).filter((item) => item.projectId !== project?.projectId).map((item) => item.name)
   const validation = useValidation(
     form,
@@ -44,7 +48,10 @@ function useProjectForm(project: ProjectDetail | undefined, onSaved: (projectId:
     const saved = await action.run(() =>
       project
         ? send<ProjectDetail>(`/api/projects/${project.projectId}`, 'PUT', { ...body, revision: project.revision })
-        : send<ProjectDetail>('/api/projects', 'POST', body),
+        : send<ProjectDetail>('/api/projects', 'POST', {
+            ...body,
+            templateId: form.templateId ? Number(form.templateId) : null,
+          }),
     )
     if (saved) onSaved(saved.value.projectId)
   }
@@ -74,6 +81,21 @@ function useProjectForm(project: ProjectDetail | undefined, onSaved: (projectId:
         binding={validation.field('instructions')}
         placeholder="Anything developers should know"
       />
+      {templates.data?.length ? (
+        <SelectField
+          label="Setup template"
+          optional
+          binding={validation.field('templateId')}
+          hint={template ? summarizeTemplate(template) : 'Copies the template’s requirements into this project.'}
+        >
+          <option value="">No template</option>
+          {templates.data.map((item) => (
+            <option key={item.setupTemplateId} value={item.setupTemplateId}>
+              {item.name}
+            </option>
+          ))}
+        </SelectField>
+      ) : null}
     </>
   )
   return { action, validation, submit, fields }
