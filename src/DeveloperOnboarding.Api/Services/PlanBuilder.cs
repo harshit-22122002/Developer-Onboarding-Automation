@@ -96,13 +96,23 @@ public static class PlanBuilder
                 DependsOn = string.Join(',', gitInstall)
             });
 
+            var cloneSequence = tasks.Count;
+            if (project.EnvironmentVariables.Count > 0)
+            {
+                var envTask = EnvFileTask(project, repository.Name);
+                envTask.RepositoryId = repository.RepositoryId;
+                envTask.RepositoryUrl = repository.Url;
+                envTask.Branch = repository.Branch;
+                envTask.DependsOn = cloneSequence.ToString();
+                tasks.Add(envTask);
+            }
+
             if (repository.DependencyType == DependencyTypes.None)
             {
                 continue;
             }
 
             var toolKey = repository.DependencyType == DependencyTypes.Npm ? SoftwareCatalog.NodeJs : SoftwareCatalog.DotNetSdk;
-            var cloneSequence = tasks.Count;
             tasks.Add(new OnboardingTask
             {
                 ActionType = TaskActions.InstallDependencies,
@@ -119,6 +129,11 @@ public static class PlanBuilder
                 Reason = "Project dependencies are required before the application can build.",
                 DependsOn = string.Join(',', SequencesFor(tasks, toolKey).Append(cloneSequence))
             });
+        }
+
+        if (project.Repositories.Count == 0 && project.EnvironmentVariables.Count > 0)
+        {
+            tasks.Add(EnvFileTask(project, project.Name));
         }
 
         if (tasks.Count > 0 && requirements.Any(item => item.Category == SoftwareRequirement.SoftwareCategory))
@@ -143,6 +158,21 @@ public static class PlanBuilder
         return tasks;
     }
 
+    /// <summary>Only variable names appear in the task text; values go straight to the agent.</summary>
+    private static OnboardingTask EnvFileTask(Project project, string folder)
+    {
+        var names = string.Join(", ", project.EnvironmentVariables.Select(item => item.Name).Order(StringComparer.Ordinal));
+        var title = $"Create .env file for {folder}";
+        return new OnboardingTask
+        {
+            ActionType = TaskActions.WriteEnvFile,
+            Title = title.Length > 200 ? title[..200] : title,
+            Description = $"Writes {names} to the .env file in the {folder} folder of the DevOnboarding workspace.",
+            Reason = "Required project environment variables.",
+            EnvironmentVariablesHash = EnvironmentVariableService.Fingerprint(project.EnvironmentVariables)
+        };
+    }
+
     private static bool NeedsUninstallFirst(AnalysisItem item) =>
         SoftwareCatalog.FindSoftware(item.SoftwareKey) is { SideBySide: false }
         && item.VersionRule == VersionRules.Exact
@@ -153,6 +183,12 @@ public static class PlanBuilder
     {
         TaskActions.InstallSoftware or TaskActions.UpdateSoftware => project.SoftwareRequirements.Any(item =>
             item.SoftwareKey == task.SoftwareKey && item.RequiredVersion == task.TargetVersion && item.VersionRule == task.VersionRule),
+        TaskActions.WriteEnvFile => project.EnvironmentVariables.Count > 0
+            && task.EnvironmentVariablesHash == EnvironmentVariableService.Fingerprint(project.EnvironmentVariables)
+            && (task.RepositoryId is null
+                ? project.Repositories.Count == 0
+                : project.Repositories.Any(item =>
+                    item.RepositoryId == task.RepositoryId && item.Url == task.RepositoryUrl && item.Branch == task.Branch)),
         TaskActions.ConfigureSetting => project.SoftwareRequirements.Any(item => item.SoftwareKey == task.SettingKey),
         TaskActions.CloneRepository or TaskActions.InstallDependencies => project.Repositories.Any(item =>
             item.RepositoryId == task.RepositoryId && item.Url == task.RepositoryUrl && item.Branch == task.Branch
@@ -171,9 +207,16 @@ public static class PlanBuilder
     public static string SoftwareDescription(SoftwareRequirement requirement) =>
         $"Uses the approved source: {requirement.ApprovedSource}. Windows may ask for administrator permission.";
 
-    public static string HashParameters(OnboardingTask task) =>
-        SecretHasher.Hash(string.Join('|', task.ActionType, task.SoftwareKey, task.TargetVersion, task.VersionRule,
-            task.RepositoryUrl, task.Branch, task.DependencyType, task.SettingKey));
+    public static string HashParameters(OnboardingTask task)
+    {
+        var parameters = string.Join('|', task.ActionType, task.SoftwareKey, task.TargetVersion, task.VersionRule,
+            task.RepositoryUrl, task.Branch, task.DependencyType, task.SettingKey);
+
+        // Appended only when present so approvals of existing tasks stay valid.
+        return SecretHasher.Hash(task.EnvironmentVariablesHash is null
+            ? parameters
+            : $"{parameters}|{task.RepositoryId}|{task.EnvironmentVariablesHash}");
+    }
 
     private static IEnumerable<int> SequencesFor(List<OnboardingTask> tasks, string softwareKey) =>
         tasks.Select((task, index) => (task, index))

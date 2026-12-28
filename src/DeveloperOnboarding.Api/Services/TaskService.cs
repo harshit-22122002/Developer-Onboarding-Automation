@@ -196,6 +196,7 @@ public class TaskService
         var project = await _projects.Query()
             .Include(item => item.Repositories)
             .Include(item => item.SoftwareRequirements)
+            .Include(item => item.EnvironmentVariables)
             .Include(item => item.DeveloperProjects)
             .AsSplitQuery()
             .FirstAsync(item => item.ProjectId == plan.ProjectId);

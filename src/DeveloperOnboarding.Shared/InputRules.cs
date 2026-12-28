@@ -13,6 +13,19 @@ public static class InputRules
 
     private static readonly Regex BranchName = new(@"^[A-Za-z0-9_][A-Za-z0-9_./-]{0,99}$", RegexOptions.Compiled);
 
+    public const int MaxEnvironmentVariables = 100;
+    public const int MaxEnvironmentNameLength = 100;
+    public const int MaxEnvironmentValueLength = 2000;
+
+    private static readonly Regex EnvironmentName = new(@"^[A-Za-z_][A-Za-z0-9_]*\z", RegexOptions.Compiled);
+
+    public static bool IsValidEnvironmentName(string? name) =>
+        !string.IsNullOrEmpty(name) && name.Length <= MaxEnvironmentNameLength && EnvironmentName.IsMatch(name);
+
+    /// <summary>Each value stays on one line of the .env file.</summary>
+    public static bool IsValidEnvironmentValue(string? value) =>
+        !string.IsNullOrEmpty(value) && value.Length <= MaxEnvironmentValueLength && !value.Any(char.IsControl);
+
     public static bool IsValidRepositoryUrl(string? url) =>
         !string.IsNullOrWhiteSpace(url)
         && url.Length <= 500

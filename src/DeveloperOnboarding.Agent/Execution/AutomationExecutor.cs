@@ -52,6 +52,7 @@ public class AutomationExecutor
                 TaskActions.InstallDependencies => await InstallDependenciesAsync(task, run, cancellationToken),
                 TaskActions.ConfigureSetting => Complete(run, await _scripts.RunAsync(AgentScript.SetSetting,
                     new Dictionary<string, string> { ["Key"] = task.SettingKey! }, cancellationToken)),
+                TaskActions.WriteEnvFile => WriteEnvFile(task, run),
                 _ => await VerifyAsync(task, run, cancellationToken)
             };
         }
@@ -161,6 +162,30 @@ public class AutomationExecutor
             ["Type"] = task.DependencyType!,
             ["Directory"] = directory
         }, cancellationToken));
+    }
+
+    private TaskResultRequest WriteEnvFile(AgentTask task, Run run)
+    {
+        var workspace = new Workspace(_options.ResolvedWorkspaceRoot);
+        string directory;
+        if (task.RepositoryFolder is null)
+        {
+            directory = workspace.ResolveProject(task.ProjectFolder);
+            Directory.CreateDirectory(directory);
+        }
+        else
+        {
+            directory = workspace.Resolve(task.ProjectFolder, task.RepositoryFolder);
+            if (!Directory.Exists(directory))
+            {
+                return run.Failed($"Repository folder {directory} does not exist. Clone the repository first.");
+            }
+        }
+
+        var variables = task.EnvironmentVariables!;
+        var path = EnvFile.Write(directory, variables);
+        run.Log($"Wrote {string.Join(", ", variables.Select(item => item.Name))} to {path}.");
+        return run.Result(TaskStates.Completed, 0);
     }
 
     private async Task<TaskResultRequest> VerifyAsync(AgentTask task, Run run, CancellationToken cancellationToken)

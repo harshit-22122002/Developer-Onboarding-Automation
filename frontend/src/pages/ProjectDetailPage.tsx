@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { ChangeEvent, SubmitEvent } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import type { AssignedDeveloper, Catalog, CatalogOption, Developer, ProjectDetail, Repository, Requirement } from '../types'
+import type { AssignedDeveloper, Catalog, CatalogOption, Developer, EnvironmentVariable, ProjectDetail, Repository, Requirement } from '../types'
 import { Badge, Messages, Page, Panel, Table, formatDate, send, useAction, useApi } from '../ui'
 
 /** Runs a change, reloads the project when it succeeds, and resolves to a truthy value on success. */
@@ -40,6 +40,7 @@ export default function ProjectDetailPage() {
           <ProjectForm key={data.projectId} project={data} busy={action.busy} onSave={(body) => mutate(() => send(`/api/projects/${id}`, 'PUT', body), 'Project saved.')} />
           <Requirements projectId={id} items={data.requirements} catalog={catalog.data} busy={action.busy} mutate={mutate} />
           <Repositories projectId={id} items={data.repositories} catalog={catalog.data} busy={action.busy} mutate={mutate} />
+          <EnvironmentVariables projectId={id} items={data.environmentVariables} hasRepositories={data.repositories.length > 0} busy={action.busy} mutate={mutate} />
           <AssignedDevelopers projectId={id} items={data.developers} developers={developers.data ?? []} busy={action.busy} mutate={mutate} />
         </>
       ) : null}
@@ -218,6 +219,97 @@ function Repositories({ projectId, items, catalog, busy, mutate }: RepositoriesP
               <button type="button" className="danger" disabled={busy} onClick={async () => {
                 const removed = await mutate(() => send(`/api/repositories/${item.repositoryId}`, 'DELETE'), 'Repository removed.')
                 if (removed && editingId === item.repositoryId) reset()
+              }}>Remove</button>
+            </td>
+          </tr>
+        ))}
+      />
+    </Panel>
+  )
+}
+
+const EMPTY_VARIABLE = { name: '', value: '' }
+
+interface EnvironmentVariablesProps {
+  projectId: string
+  items: EnvironmentVariable[]
+  hasRepositories: boolean
+  busy: boolean
+  mutate: Mutate
+}
+
+function EnvironmentVariables({ projectId, items, hasRepositories, busy, mutate }: EnvironmentVariablesProps) {
+  const [editingId, setEditingId] = useState<number | null>(null)
+  const [form, setForm] = useState(EMPTY_VARIABLE)
+  const [showValues, setShowValues] = useState(false)
+
+  function reset() {
+    setEditingId(null)
+    setForm(EMPTY_VARIABLE)
+  }
+
+  async function submit(event: SubmitEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const saved = await mutate(
+      () => (editingId
+        ? send(`/api/environment-variables/${editingId}`, 'PUT', form)
+        : send(`/api/projects/${projectId}/environment-variables`, 'POST', form)),
+      editingId ? 'Environment variable updated.' : 'Environment variable added.',
+    )
+    if (saved) reset()
+  }
+
+  return (
+    <Panel
+      title="Environment variables"
+      actions={items.length > 0 ? (
+        <button type="button" onClick={() => setShowValues(!showValues)}>{showValues ? 'Hide values' : 'Show values'}</button>
+      ) : null}
+    >
+      <p>
+        The setup plan adds a step that writes these variables to a .env file
+        {hasRepositories ? ' in each cloned repository.' : ' in the project folder.'}
+      </p>
+      <form className="form-row" onSubmit={submit} autoComplete="off">
+        <label>Variable name
+          <input
+            value={form.name}
+            onChange={(event) => setForm({ ...form, name: event.target.value })}
+            required
+            maxLength={100}
+            pattern="[A-Za-z_][A-Za-z0-9_]*"
+            title="Letters, digits and underscores. Cannot start with a digit."
+            placeholder="e.g. API_URL"
+          />
+        </label>
+        <label className="grow">Value
+          <input
+            value={form.value}
+            onChange={(event) => setForm({ ...form, value: event.target.value })}
+            required
+            maxLength={2000}
+            spellCheck={false}
+            placeholder="e.g. https://api.example.com"
+          />
+        </label>
+        <button type="submit" className="primary" disabled={busy}>{editingId ? 'Save' : 'Add'}</button>
+        {editingId ? <button type="button" onClick={reset}>Cancel</button> : null}
+      </form>
+      <Table
+        columns={['Variable', 'Value', '']}
+        empty="No environment variables added."
+        rows={items.map((item) => (
+          <tr key={item.environmentVariableId}>
+            <td>{item.name}</td>
+            <td className="break">{item.value === null ? 'Enter this value again' : showValues ? item.value : '••••••••'}</td>
+            <td className="row">
+              <button type="button" onClick={() => {
+                setEditingId(item.environmentVariableId)
+                setForm({ name: item.name, value: item.value ?? '' })
+              }}>Edit</button>
+              <button type="button" className="danger" disabled={busy} onClick={async () => {
+                const removed = await mutate(() => send(`/api/environment-variables/${item.environmentVariableId}`, 'DELETE'), 'Environment variable removed.')
+                if (removed && editingId === item.environmentVariableId) reset()
               }}>Remove</button>
             </td>
           </tr>

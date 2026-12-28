@@ -47,6 +47,12 @@ function ProjectCard({ id }: { id: number }) {
           </tr>
         ))}
       />
+      {data.environmentVariables.length > 0 ? (
+        <>
+          <h3>Environment variables</h3>
+          <p>Your setup plan writes these to a .env file: {data.environmentVariables.map((item) => item.name).join(', ')}</p>
+        </>
+      ) : null}
     </Panel>
   )
 }

@@ -36,4 +36,20 @@ public class Workspace
 
         return repository;
     }
+
+    public string ResolveProject(string? projectFolder)
+    {
+        if (!IsValidFolderName(projectFolder))
+        {
+            throw new InvalidOperationException("Invalid project folder name.");
+        }
+
+        var project = Path.Combine(_root, projectFolder!);
+        if (Directory.Exists(project) && new DirectoryInfo(project).Attributes.HasFlag(FileAttributes.ReparsePoint))
+        {
+            throw new InvalidOperationException($"{project} is a link and will not be used.");
+        }
+
+        return project;
+    }
 }

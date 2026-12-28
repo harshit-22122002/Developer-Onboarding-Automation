@@ -65,7 +65,20 @@ public record ProjectDetailDto(
     string Instructions,
     List<RepositoryDto> Repositories,
     List<RequirementDto> Requirements,
-    List<AssignedDeveloperDto> Developers);
+    List<AssignedDeveloperDto> Developers,
+    List<EnvironmentVariableDto> EnvironmentVariables);
+
+/// <param name="Value">Only returned to administrators.</param>
+public record EnvironmentVariableDto(int EnvironmentVariableId, int ProjectId, string Name, string? Value);
+
+public class SaveEnvironmentVariableRequest
+{
+    [Required, StringLength(100)]
+    public string Name { get; set; } = string.Empty;
+
+    [Required, StringLength(2000)]
+    public string Value { get; set; } = string.Empty;
+}
 
 public record AssignedDeveloperDto(int DeveloperId, string FullName, string Email, string OnboardingStatus, DateTime AssignedOn);
 

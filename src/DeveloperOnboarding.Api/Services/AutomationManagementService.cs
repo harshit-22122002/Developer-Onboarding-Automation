@@ -20,6 +20,7 @@ public class AutomationManagementService
     private readonly IRepository<TaskExecutionLog> _logs;
     private readonly OnboardingProgressService _progress;
     private readonly ILogger<AutomationManagementService> _logger;
+    private readonly EnvironmentVariableService _environmentVariables;
 
     public AutomationManagementService(
         IRepository<OnboardingTask> tasks,
@@ -28,8 +29,10 @@ public class AutomationManagementService
         IRepository<SoftwareRequirement> requirements,
         IRepository<TaskExecutionLog> logs,
         OnboardingProgressService progress,
-        ILogger<AutomationManagementService> logger)
+        ILogger<AutomationManagementService> logger,
+        EnvironmentVariableService environmentVariables)
     {
+        _environmentVariables = environmentVariables;
         _tasks = tasks;
         _plans = plans;
         _projects = projects;
@@ -76,8 +79,16 @@ public class AutomationManagementService
                     continue;
                 }
 
+                var agentTask = await ToAgentTaskAsync(task, plan.ProjectId);
+                if (agentTask.ActionType == TaskActions.WriteEnvFile && agentTask.EnvironmentVariables is null)
+                {
+                    await FailAsync(_tasks.Query().Where(item => item.TaskId == task.TaskId),
+                        "The project's environment variables changed or could not be read. Ask an administrator to check them, then generate a new plan.");
+                    continue;
+                }
+
                 _logger.LogInformation("Task {TaskId} ({Action}) dispatched to device {DeviceId}", task.TaskId, task.ActionType, deviceId);
-                return await ToAgentTaskAsync(task, plan.ProjectId);
+                return agentTask;
             }
         }
 
@@ -218,8 +229,18 @@ public class AutomationManagementService
 
     private async Task<AgentTask> ToAgentTaskAsync(OnboardingTask task, int projectId)
     {
-        var project = await _projects.Query().Include(item => item.Repositories).FirstAsync(item => item.ProjectId == projectId);
+        var writesEnvFile = task.ActionType == TaskActions.WriteEnvFile;
+        var query = _projects.Query().Include(item => item.Repositories).AsQueryable();
+        if (writesEnvFile)
+        {
+            query = query.Include(item => item.EnvironmentVariables).AsSplitQuery();
+        }
+
+        var project = await query.FirstAsync(item => item.ProjectId == projectId);
         var repository = project.Repositories.FirstOrDefault(item => item.RepositoryId == task.RepositoryId);
+        var variables = writesEnvFile && PlanBuilder.StillMatches(task, project)
+            ? _environmentVariables.Reveal(project.EnvironmentVariables)
+            : null;
         var verify = task.ActionType == TaskActions.VerifyEnvironment
             ? (await SoftwareRequirementsAsync(projectId))
                 .Select(item => new RequiredSoftware(item.SoftwareKey, item.RequiredVersion, item.VersionRule))
@@ -228,8 +249,8 @@ public class AutomationManagementService
 
         return new AgentTask(task.TaskId, task.ActionType, task.Title, task.SoftwareKey, task.TargetVersion, task.VersionRule,
             task.RepositoryUrl, task.Branch,
-            repository is null ? null : InputRules.ToFolderName(project.Name),
+            repository is null && !writesEnvFile ? null : InputRules.ToFolderName(project.Name),
             repository is null ? null : InputRules.ToFolderName(repository.Name),
-            task.DependencyType, task.SettingKey, verify);
+            task.DependencyType, task.SettingKey, verify, variables);
     }
 }

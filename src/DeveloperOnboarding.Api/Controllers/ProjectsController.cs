@@ -14,9 +14,12 @@ public class ProjectsController : ControllerBase
     private readonly ProjectService _projects;
     private readonly RequirementService _requirements;
     private readonly OnboardingProgressService _progress;
+    private readonly EnvironmentVariableService _environmentVariables;
 
-    public ProjectsController(ProjectService projects, RequirementService requirements, OnboardingProgressService progress)
+    public ProjectsController(ProjectService projects, RequirementService requirements, OnboardingProgressService progress,
+        EnvironmentVariableService environmentVariables)
     {
+        _environmentVariables = environmentVariables;
         _projects = projects;
         _requirements = requirements;
         _progress = progress;
@@ -100,6 +103,24 @@ public class ProjectsController : ControllerBase
     {
         await _requirements.DeleteAsync(id);
         return Ok(new { message = "Requirement removed." });
+    }
+
+    [Authorize(Roles = RoleNames.Admin)]
+    [HttpPost("projects/{id:int}/environment-variables")]
+    public async Task<ActionResult<EnvironmentVariableDto>> AddEnvironmentVariable(int id, SaveEnvironmentVariableRequest request) =>
+        Ok(await _environmentVariables.AddAsync(id, request));
+
+    [Authorize(Roles = RoleNames.Admin)]
+    [HttpPut("environment-variables/{id:int}")]
+    public async Task<ActionResult<EnvironmentVariableDto>> UpdateEnvironmentVariable(int id, SaveEnvironmentVariableRequest request) =>
+        Ok(await _environmentVariables.UpdateAsync(id, request));
+
+    [Authorize(Roles = RoleNames.Admin)]
+    [HttpDelete("environment-variables/{id:int}")]
+    public async Task<IActionResult> DeleteEnvironmentVariable(int id)
+    {
+        await _environmentVariables.DeleteAsync(id);
+        return Ok(new { message = "Environment variable removed." });
     }
 
     [HttpGet("catalog")]

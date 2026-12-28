@@ -17,6 +17,7 @@ public class AppDbContext : DbContext
     public DbSet<DeveloperProject> DeveloperProjects => Set<DeveloperProject>();
     public DbSet<Repository> Repositories => Set<Repository>();
     public DbSet<SoftwareRequirement> SoftwareRequirements => Set<SoftwareRequirement>();
+    public DbSet<EnvironmentVariable> EnvironmentVariables => Set<EnvironmentVariable>();
     public DbSet<PairingCode> PairingCodes => Set<PairingCode>();
     public DbSet<Device> Devices => Set<Device>();
     public DbSet<AgentConnection> AgentConnections => Set<AgentConnection>();
@@ -104,6 +105,14 @@ public class AppDbContext : DbContext
             entity.HasIndex(item => new { item.ProjectId, item.SoftwareKey }).IsUnique();
         });
 
+        model.Entity<EnvironmentVariable>(entity =>
+        {
+            entity.HasKey(item => item.EnvironmentVariableId);
+            entity.Property(item => item.Name).HasMaxLength(100);
+            entity.HasIndex(item => new { item.ProjectId, item.Name }).IsUnique();
+            entity.HasOne(item => item.Project).WithMany(project => project.EnvironmentVariables).HasForeignKey(item => item.ProjectId);
+        });
+
         model.Entity<PairingCode>(entity =>
         {
             entity.HasKey(item => item.PairingCodeId);
@@ -164,6 +173,7 @@ public class AppDbContext : DbContext
             // Stops an approval, rejection or new plan from overwriting a task the agent has just claimed.
             entity.Property(item => item.Status).HasMaxLength(30).IsConcurrencyToken();
             entity.Property(item => item.ParametersHash).HasMaxLength(64);
+            entity.Property(item => item.EnvironmentVariablesHash).HasMaxLength(64);
             entity.HasIndex(item => item.Status);
             entity.HasOne(item => item.Plan).WithMany(plan => plan.Tasks).HasForeignKey(item => item.PlanId);
         });

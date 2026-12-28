@@ -24,11 +24,12 @@ public static class TaskActions
     public const string CloneRepository = "CloneRepository";
     public const string InstallDependencies = "InstallDependencies";
     public const string ConfigureSetting = "ConfigureSetting";
+    public const string WriteEnvFile = "WriteEnvFile";
     public const string VerifyEnvironment = "VerifyEnvironment";
 
     public static readonly IReadOnlySet<string> All = new HashSet<string>(StringComparer.Ordinal)
     {
-        InstallSoftware, UpdateSoftware, CloneRepository, InstallDependencies, ConfigureSetting, VerifyEnvironment
+        InstallSoftware, UpdateSoftware, CloneRepository, InstallDependencies, ConfigureSetting, WriteEnvFile, VerifyEnvironment
     };
 }
 

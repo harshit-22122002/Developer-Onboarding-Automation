@@ -130,6 +130,7 @@ public class PlanService
         var project = await _projects.Query()
             .Include(item => item.SoftwareRequirements)
             .Include(item => item.Repositories)
+            .Include(item => item.EnvironmentVariables)
             .AsSplitQuery()
             .FirstOrDefaultAsync(item => item.ProjectId == projectId && !item.IsArchived
                 && item.DeveloperProjects.Any(link => link.DeveloperId == device.DeveloperId))

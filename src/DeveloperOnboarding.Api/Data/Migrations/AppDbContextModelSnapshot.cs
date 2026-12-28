@@ -225,6 +225,34 @@ namespace DeveloperOnboarding.Api.Data.Migrations
                     b.ToTable("EnvironmentScans");
                 });
 
+            modelBuilder.Entity("DeveloperOnboarding.Api.Entities.EnvironmentVariable", b =>
+                {
+                    b.Property<int>("EnvironmentVariableId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("EnvironmentVariableId"));
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<int>("ProjectId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ProtectedValue")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.HasKey("EnvironmentVariableId");
+
+                    b.HasIndex("ProjectId", "Name")
+                        .IsUnique();
+
+                    b.ToTable("EnvironmentVariables");
+                });
+
             modelBuilder.Entity("DeveloperOnboarding.Api.Entities.InstalledSoftware", b =>
                 {
                     b.Property<int>("InstalledSoftwareId")
@@ -295,6 +323,10 @@ namespace DeveloperOnboarding.Api.Data.Migrations
                     b.Property<string>("Description")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("EnvironmentVariablesHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
 
                     b.Property<string>("ParametersHash")
                         .IsRequired()
@@ -746,6 +778,17 @@ namespace DeveloperOnboarding.Api.Data.Migrations
                     b.Navigation("Device");
                 });
 
+            modelBuilder.Entity("DeveloperOnboarding.Api.Entities.EnvironmentVariable", b =>
+                {
+                    b.HasOne("DeveloperOnboarding.Api.Entities.Project", "Project")
+                        .WithMany("EnvironmentVariables")
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Project");
+                });
+
             modelBuilder.Entity("DeveloperOnboarding.Api.Entities.InstalledSoftware", b =>
                 {
                     b.HasOne("DeveloperOnboarding.Api.Entities.EnvironmentScan", "Scan")
@@ -888,6 +931,8 @@ namespace DeveloperOnboarding.Api.Data.Migrations
                     b.Navigation("AIPlans");
 
                     b.Navigation("DeveloperProjects");
+
+                    b.Navigation("EnvironmentVariables");
 
                     b.Navigation("Repositories");
 

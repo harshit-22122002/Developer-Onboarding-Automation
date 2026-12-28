@@ -160,8 +160,67 @@ public class AgentTests
         Assert.Equal(TaskStates.Failed, result.Status);
     }
 
-    private static AutomationExecutor Executor(FakeScripts scripts, FakeDetector detector, bool dryRun = false) =>
-        new(scripts, detector, new EnvironmentScanner(detector), Options.Create(new AgentOptions { DryRun = dryRun }),
+    [Fact]
+    public async Task Env_file_is_written_into_the_repository_and_keeps_other_entries()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"doa-{Guid.NewGuid():N}");
+        var repository = Path.Combine(root, "shop", "web");
+        Directory.CreateDirectory(Path.Combine(repository, ".git"));
+        try
+        {
+            var envPath = Path.Combine(repository, ".env");
+            File.WriteAllLines(envPath, new[] { "# local", "PORT=1", "KEEP=yes", "PORT=2" });
+            var task = Task(TaskActions.WriteEnvFile, project: "shop", repository: "web") with
+            {
+                EnvironmentVariables = new() { new("PORT", "3000"), new("GREETING", "hello world") }
+            };
+
+            var result = await Executor(new FakeScripts(), new FakeDetector(), workspace: root).ExecuteAsync(task, default);
+
+            Assert.Equal(TaskStates.Completed, result.Status);
+            Assert.Equal(new[] { "# local", "PORT=3000", "KEEP=yes", "GREETING='hello world'" }, File.ReadAllLines(envPath));
+            Assert.DoesNotContain("hello world", result.Output);
+            Assert.Contains("/.env", File.ReadAllLines(Path.Combine(repository, ".git", "info", "exclude")));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Env_file_needs_valid_variables_and_an_existing_repository()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"doa-{Guid.NewGuid():N}");
+        try
+        {
+            var executor = Executor(new FakeScripts(), new FakeDetector(), workspace: root);
+            var task = Task(TaskActions.WriteEnvFile, project: "shop", repository: "web") with
+            {
+                EnvironmentVariables = new() { new("PORT", "3000") }
+            };
+
+            Assert.NotNull(TaskValidator.Validate(task with { ProjectFolder = ".." }));
+            Assert.NotNull(TaskValidator.Validate(task with { EnvironmentVariables = new() { new("PORT", "1\nX=2") } }));
+            Assert.NotNull(TaskValidator.Validate(task with { EnvironmentVariables = new() }));
+            Assert.Equal(TaskStates.Failed, (await executor.ExecuteAsync(task, default)).Status);
+            Assert.False(Directory.Exists(root));
+
+            var projectOnly = await executor.ExecuteAsync(task with { RepositoryFolder = null }, default);
+            Assert.Equal(TaskStates.Completed, projectOnly.Status);
+            Assert.Equal(new[] { "PORT=3000" }, File.ReadAllLines(Path.Combine(root, "shop", ".env")));
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, recursive: true);
+            }
+        }
+    }
+
+    private static AutomationExecutor Executor(FakeScripts scripts, FakeDetector detector, bool dryRun = false, string? workspace = null) =>
+        new(scripts, detector, new EnvironmentScanner(detector), Options.Create(new AgentOptions { DryRun = dryRun, WorkspaceRoot = workspace }),
             NullLogger<AutomationExecutor>.Instance);
 
     private sealed class FakeScripts : IScriptRunner

@@ -92,6 +92,7 @@ dotnet run --project src/DeveloperOnboarding.Agent -- --Agent:DryRun=false
 - A task runs only after the developer approves its current parameters, and is handed out once.
 - Installers that need administrator rights show their own Windows (UAC) prompt. Approval in the dashboard does not grant administrator access.
 - `InstallDependencies` for npm runs the package install scripts of the assigned repository, so only add repositories you trust.
+- Project environment variables are encrypted in the database and shown only to administrators. After approval the agent writes them to `.env` in each cloned repository, or in the project folder when there is no repository. Their values are kept out of task logs and AI prompts.
 
 ## Known limitations
 
@@ -125,6 +126,7 @@ The API package includes the React app, so one site serves both. Development set
 | `Seed__AdminEmail`, `Seed__AdminPassword` | First start only. The password must satisfy the password rule. |
 | `Registration__AllowedEmailDomains__0` | Company domain allowed to self-register, for example `yourcompany.com`. Empty disables self-registration. The address is not verified. |
 | `Gemini__ApiKey` | Optional. |
+| `DataProtection__KeysPath` | Persistent, private folder for the keys that encrypt project environment variables. Without it the keys live in the service account's profile. If they are lost, the values must be entered again. |
 | `ForwardedHeaders__KnownProxies__0` | IP address of a reverse proxy that is not on the same machine. |
 | `Cors__Origins__0` | Only if the website is hosted on a different origin. |
 

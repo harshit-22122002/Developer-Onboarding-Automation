@@ -12,6 +12,7 @@ using DeveloperOnboarding.Api.Services.AI;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
@@ -67,6 +68,13 @@ builder.Services.AddScoped<AuthService>();
 builder.Services.AddScoped<DeveloperService>();
 builder.Services.AddScoped<ProjectService>();
 builder.Services.AddScoped<RequirementService>();
+var dataProtection = builder.Services.AddDataProtection().SetApplicationName("DeveloperOnboarding");
+if (builder.Configuration["DataProtection:KeysPath"] is { Length: > 0 } keysPath)
+{
+    dataProtection.PersistKeysToFileSystem(new DirectoryInfo(keysPath));
+}
+
+builder.Services.AddScoped<EnvironmentVariableService>();
 builder.Services.AddScoped<DeviceService>();
 builder.Services.AddScoped<EnvironmentService>();
 builder.Services.AddScoped<PlanService>();

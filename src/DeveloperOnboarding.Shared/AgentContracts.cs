@@ -35,6 +35,12 @@ public record ScanUploadResponse(int ScanId);
 
 public record RequiredSoftware(string Key, string RequiredVersion, string VersionRule);
 
+public record EnvVariable(string Name, string Value)
+{
+    // Keeps values out of anything that prints the record.
+    public override string ToString() => Name;
+}
+
 /// <summary>Parameters for one approved task. Contains data only, never commands.</summary>
 public record AgentTask(
     int TaskId,
@@ -49,7 +55,8 @@ public record AgentTask(
     string? RepositoryFolder,
     string? DependencyType,
     string? SettingKey,
-    List<RequiredSoftware>? Verify);
+    List<RequiredSoftware>? Verify,
+    List<EnvVariable>? EnvironmentVariables = null);
 
 public record TaskResultRequest(
     [Required, RegularExpression("Completed|Failed|Skipped")] string Status,

@@ -18,6 +18,7 @@ public class ProjectService
     private readonly IRepository<OnboardingTask> _tasks;
     private readonly CurrentUser _currentUser;
     private readonly OnboardingProgressService _progress;
+    private readonly EnvironmentVariableService _environmentVariables;
 
     public ProjectService(
         IRepository<Project> projects,
@@ -27,9 +28,11 @@ public class ProjectService
         IRepository<AIPlan> plans,
         IRepository<OnboardingTask> tasks,
         CurrentUser currentUser,
-        OnboardingProgressService progress)
+        OnboardingProgressService progress,
+        EnvironmentVariableService environmentVariables)
     {
         _progress = progress;
+        _environmentVariables = environmentVariables;
         _projects = projects;
         _repositories = repositories;
         _developers = developers;
@@ -66,6 +69,7 @@ public class ProjectService
         var project = await _projects.Query()
             .Include(item => item.Repositories)
             .Include(item => item.SoftwareRequirements)
+            .Include(item => item.EnvironmentVariables)
             .AsSplitQuery()
             .FirstAsync(item => item.ProjectId == projectId);
 
@@ -81,7 +85,9 @@ public class ProjectService
         return new ProjectDetailDto(project.ProjectId, project.Name, project.Description, project.Instructions,
             project.Repositories.OrderBy(item => item.Name).Select(ToDto).ToList(),
             project.SoftwareRequirements.OrderBy(item => item.SoftwareName).Select(RequirementService.ToDto).ToList(),
-            developers);
+            developers,
+            project.EnvironmentVariables.OrderBy(item => item.Name, StringComparer.Ordinal)
+                .Select(item => _environmentVariables.ToDto(item, includeValue: _currentUser.IsAdmin)).ToList());
     }
 
     public async Task<ProjectDetailDto> CreateAsync(SaveProjectRequest request)
@@ -103,7 +109,8 @@ public class ProjectService
         if (InputRules.ToFolderName(project.Name) != previousFolder)
         {
             var tasks = await _tasks.Query()
-                .Where(item => item.Plan.ProjectId == projectId && item.RepositoryId != null
+                .Where(item => item.Plan.ProjectId == projectId
+                    && (item.RepositoryId != null || item.ActionType == TaskActions.WriteEnvFile)
                     && (item.Status == TaskStates.AwaitingApproval || item.Status == TaskStates.Approved))
                 .ToListAsync();
             tasks.ForEach(item => item.Status = TaskStates.Skipped);
@@ -127,6 +134,7 @@ public class ProjectService
         }
 
         project.IsArchived = true;
+        await _environmentVariables.RemoveAllAsync(projectId);
         var openTasks = await _tasks.Query()
             .Where(item => item.Plan.ProjectId == projectId && TaskStates.Open.Contains(item.Status) && item.Status != TaskStates.Running)
             .ToListAsync();
@@ -185,6 +193,13 @@ public class ProjectService
         Apply(repository, request);
         await EnsureOwnFolderAsync(repository);
         _repositories.Add(repository);
+
+        // An .env file planned for the bare project folder now belongs inside the repository.
+        var projectFolderTasks = await _tasks.Query()
+            .Where(item => item.Plan.ProjectId == projectId && item.RepositoryId == null && item.ActionType == TaskActions.WriteEnvFile
+                && (item.Status == TaskStates.AwaitingApproval || item.Status == TaskStates.Approved))
+            .ToListAsync();
+        projectFolderTasks.ForEach(item => item.Status = TaskStates.Skipped);
         await _repositories.SaveAsync();
         return ToDto(repository);
     }

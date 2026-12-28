@@ -82,6 +82,14 @@ export interface ProjectDetail {
   repositories: Repository[]
   requirements: Requirement[]
   developers: AssignedDeveloper[]
+  environmentVariables: EnvironmentVariable[]
+}
+
+export interface EnvironmentVariable {
+  environmentVariableId: number
+  projectId: number
+  name: string
+  value: string | null
 }
 
 export interface CatalogOption {

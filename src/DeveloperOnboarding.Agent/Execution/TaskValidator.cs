@@ -23,12 +23,45 @@ public static class TaskValidator
                 : "Unsupported dependency type.",
         TaskActions.ConfigureSetting =>
             SoftwareCatalog.FindSetting(task.SettingKey) is null ? $"Setting '{task.SettingKey}' is not on the approved list." : null,
+        TaskActions.WriteEnvFile => ValidateEnvFile(task),
         TaskActions.VerifyEnvironment =>
             task.Verify is { Count: > 0 } && task.Verify.All(item => SoftwareCatalog.FindSoftware(item.Key) is not null)
                 ? null
                 : "Invalid verification list.",
         _ => $"Action '{task.ActionType}' is not supported."
     };
+
+    private static string? ValidateEnvFile(AgentTask task)
+    {
+        if (!Workspace.IsValidFolderName(task.ProjectFolder)
+            || (task.RepositoryFolder is not null && !Workspace.IsValidFolderName(task.RepositoryFolder))
+            || (task.RepositoryFolder is null && task.RepositoryUrl is not null))
+        {
+            return "Invalid project or repository folder name.";
+        }
+
+        var variables = task.EnvironmentVariables;
+        if (variables is not { Count: > 0 } || variables.Count > InputRules.MaxEnvironmentVariables)
+        {
+            return "Invalid list of environment variables.";
+        }
+
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var variable in variables)
+        {
+            if (variable is null || !InputRules.IsValidEnvironmentName(variable.Name))
+            {
+                return "Invalid environment variable name.";
+            }
+
+            if (!InputRules.IsValidEnvironmentValue(variable.Value) || !names.Add(variable.Name))
+            {
+                return $"Invalid or duplicate environment variable {variable.Name}.";
+            }
+        }
+
+        return null;
+    }
 
     private static string? ValidateFolders(AgentTask task) =>
         Workspace.IsValidFolderName(task.ProjectFolder) && Workspace.IsValidFolderName(task.RepositoryFolder)

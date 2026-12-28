@@ -56,6 +56,7 @@ public class Project
     public ICollection<DeveloperProject> DeveloperProjects { get; set; } = new List<DeveloperProject>();
     public ICollection<Repository> Repositories { get; set; } = new List<Repository>();
     public ICollection<SoftwareRequirement> SoftwareRequirements { get; set; } = new List<SoftwareRequirement>();
+    public ICollection<EnvironmentVariable> EnvironmentVariables { get; set; } = new List<EnvironmentVariable>();
     public ICollection<AIPlan> AIPlans { get; set; } = new List<AIPlan>();
 }
 
@@ -93,6 +94,18 @@ public class SoftwareRequirement
     public string RequiredVersion { get; set; } = string.Empty;
     public string VersionRule { get; set; } = VersionRules.Minimum;
     public string ApprovedSource { get; set; } = string.Empty;
+    public Project Project { get; set; } = null!;
+}
+
+/// <summary>A value the Local Agent writes into the project's .env file.</summary>
+public class EnvironmentVariable
+{
+    public int EnvironmentVariableId { get; set; }
+    public int ProjectId { get; set; }
+    public string Name { get; set; } = string.Empty;
+
+    /// <summary>Encrypted with ASP.NET Core Data Protection.</summary>
+    public string ProtectedValue { get; set; } = string.Empty;
     public Project Project { get; set; } = null!;
 }
 
@@ -194,6 +207,9 @@ public class OnboardingTask
     public string? Branch { get; set; }
     public string? DependencyType { get; set; }
     public string? SettingKey { get; set; }
+
+    /// <summary>Fingerprint of the environment variables a WriteEnvFile task was built from.</summary>
+    public string? EnvironmentVariablesHash { get; set; }
     public string Status { get; set; } = TaskStates.Pending;
 
     /// <summary>Hash of the executable parameters. Approvals only count while it matches.</summary>
