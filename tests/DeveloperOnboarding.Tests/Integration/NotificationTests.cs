@@ -149,6 +149,14 @@ public partial class OnboardingWorkflowTests
 
         try
         {
+            _factory.Mail.Result = new DeliveryResult(false, Configuration: true, Error: "Unauthorized");
+            await DispatchAsync();
+            var blocked = Assert.Single(await EmailsAsync(me.Email));
+            Assert.Equal(EmailNotification.Pending, blocked.Status);
+            Assert.Equal(0, blocked.Attempts);
+
+            await DatabaseAsync(db => db.EmailNotifications.Where(item => item.EmailNotificationId == id)
+                .ExecuteUpdateAsync(update => update.SetProperty(item => item.NextAttemptAt, DateTime.UtcNow.AddSeconds(-1))));
             _factory.Mail.Result = new DeliveryResult(false, Error: "Temporary outage");
             await DispatchAsync();
             var waiting = Assert.Single(await EmailsAsync(me.Email));

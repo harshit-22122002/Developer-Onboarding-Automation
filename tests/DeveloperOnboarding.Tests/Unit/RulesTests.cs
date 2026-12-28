@@ -1,6 +1,7 @@
 using DeveloperOnboarding.Api.Entities;
 using DeveloperOnboarding.Api.Services;
 using DeveloperOnboarding.Api.Services.AI;
+using DeveloperOnboarding.Api.Services.Notifications;
 using DeveloperOnboarding.Shared;
 
 namespace DeveloperOnboarding.Tests.Unit;
@@ -147,5 +148,15 @@ public class RulesTests
         var redacted = LogRedactor.Redact("sent AQ.Zz9fakeFAKEfake_0000-1111 and AIzaFAKEfakeFAKEfake0000111122 to the server");
 
         Assert.DoesNotContain("fake", redacted, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Theory]
+    [InlineData("https://mailer.example.com", true)]
+    [InlineData("http://127.0.0.1:3000", true)]
+    [InlineData("http://localhost:3000", true)]
+    [InlineData("http://mailer.example.com", false)]
+    public void Remote_mailer_urls_require_https(string url, bool expected)
+    {
+        Assert.Equal(expected, MailerClient.IsAllowedMailerUrl(new Uri(url)));
     }
 }

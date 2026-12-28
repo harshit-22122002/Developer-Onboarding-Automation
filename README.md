@@ -154,7 +154,7 @@ The API package includes the React app, so one site serves both. Development set
 | `Onboarding__ScanRequestTimeoutMinutes` | When an unanswered scan request expires. Default 5. |
 | `RateLimiting__AnalysisPermitsPerMinute` | AI requests per user per minute. Default 30. |
 | `Email__AppUrl` | Public dashboard address used for links in emails. |
-| `Email__MailerUrl`, `Email__MailerToken` | Address of the mailer and its shared token (32 characters or more). Run `npm start` in `mailer` with SMTP settings and the same value as `MAILER_TOKEN`. Emails stay queued until these are set. |
+| `Email__MailerUrl`, `Email__MailerToken` | Address of the mailer and its shared token (32 characters or more). Use HTTPS unless the mailer is on this computer. Run `npm start` in `mailer` with SMTP settings and the same value as `MAILER_TOKEN`. Emails stay queued until these are set. |
 | `Email__Enabled` | Set to `false` to turn notifications off. |
 
 Demo accounts and projects are seeded only in Development. Serve everything over HTTPS, either at the reverse proxy or with a Kestrel certificate. `GET /api/health` returns 503 when the database is unreachable. Set `Agent:ServerUrl` in the agent's `appsettings.json` to the HTTPS address.
