@@ -29,7 +29,7 @@ export default function DevelopersPage() {
   function saved(message: string, developer: Developer) {
     close()
     setWarnings(developer.warnings ?? [])
-    action.run(async () => undefined, message)
+    action.succeed(message)
     developers.reload()
   }
 
