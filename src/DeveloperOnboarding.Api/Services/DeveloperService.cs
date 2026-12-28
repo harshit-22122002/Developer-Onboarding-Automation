@@ -1,5 +1,3 @@
-using System.Globalization;
-using System.Text.RegularExpressions;
 using DeveloperOnboarding.Api.Common;
 using DeveloperOnboarding.Api.DTOs;
 using DeveloperOnboarding.Api.Entities;
@@ -20,9 +18,8 @@ public class DeveloperService
     private readonly IRepository<Project> _projects;
     private readonly IRepository<Device> _devices;
     private readonly IRepository<OnboardingTask> _tasks;
-    private static readonly Regex PhonePattern = new(@"^\+?(\([0-9]+\)|[0-9])([ -]?(\([0-9]+\)|[0-9]))*\z", RegexOptions.Compiled);
-    private readonly NotificationService _notifications;
     private readonly ProjectChangeService _changes;
+    private readonly NotificationService _notifications;
     private readonly ILogger<DeveloperService> _logger;
     private readonly PasswordHasher<User> _passwordHasher = new();
 
@@ -37,58 +34,67 @@ public class DeveloperService
         NotificationService notifications,
         ILogger<DeveloperService> logger)
     {
-        _changes = changes;
-        _notifications = notifications;
         _developers = developers;
         _users = users;
         _roles = roles;
         _projects = projects;
         _devices = devices;
         _tasks = tasks;
+        _changes = changes;
+        _notifications = notifications;
         _logger = logger;
     }
 
     public Task<List<DeveloperDto>> GetAllAsync() => ProjectToDtoAsync(_developers.Query());
 
     public async Task<DeveloperDto> GetAsync(int developerId) =>
-        (await ProjectToDtoAsync(_developers.Query().Where(item => item.DeveloperId == developerId))).FirstOrDefault()
+        (await ProjectToDtoAsync(_developers.Query().Where(developer => developer.DeveloperId == developerId))).FirstOrDefault()
         ?? throw AppException.NotFound("Developer was not found.");
 
-    /// <summary>Creates the login and developer profile. Used by self-registration and by admins.</summary>
-    public async Task<User> CreateAccountAsync(
-        string email, string password, string? fullName, string? employeeCode, IReadOnlyCollection<int>? projectIds = null,
-        DeveloperProfileRequest? profile = null)
+    public async Task<User> RegisterAsync(RegisterRequest request)
     {
-        PasswordPolicy.Ensure(password);
-        var normalized = email.Trim().ToLowerInvariant();
-        if (await _users.Query().AnyAsync(item => item.Email == normalized))
+        var user = await CreateAccountAsync(request.Email, request.Password, request.FullName, null);
+        await _notifications.DeveloperRegisteredAsync(user);
+        return await SaveAccountAsync(user);
+    }
+
+    public async Task<DeveloperDto> CreateAsync(CreateDeveloperRequest request)
+    {
+        DeveloperProfile.EnsureComplete(request);
+        var projectIds = (request.ProjectIds ?? new List<int>()).Distinct().ToList();
+        if (await _projects.Query().CountAsync(project => projectIds.Contains(project.ProjectId) && !project.IsArchived) != projectIds.Count)
         {
-            throw AppException.Taken("email", "Email is already registered.");
+            throw AppException.Invalid("projectIds", "One or more projects do not exist.");
         }
 
+        var user = await CreateAccountAsync(request.Email, request.Password, request.FullName, request.EmployeeCode);
+        var developer = user.Developer!;
+        developer.DeveloperProjects = projectIds.Select(projectId => new DeveloperProject { ProjectId = projectId }).ToList();
+        DeveloperProfile.Apply(developer, request, user.Email);
+        await _notifications.DeveloperCreatedAsync(user, projectIds);
+        await SaveAccountAsync(user);
+        return await GetAsync(developer.DeveloperId) with { Warnings = await _changes.ConflictsAsync(projectIds) };
+    }
+
+    private async Task<User> CreateAccountAsync(string email, string password, string? fullName, string? employeeCode)
+    {
+        PasswordPolicy.Ensure(password);
+        var normalized = NormalizeEmail(email);
+        await EnsureEmailIsFreeAsync(normalized, 0);
         var code = await ResolveEmployeeCodeAsync(employeeCode?.Trim());
         var role = await _roles.Query().FirstAsync(item => item.RoleName == RoleNames.Developer);
         var user = new User { Email = normalized, Role = role, IsActive = true };
         user.PasswordHash = _passwordHasher.HashPassword(user, password);
-        user.Developer = new Developer
-        {
-            FullName = fullName?.Trim() ?? string.Empty,
-            EmployeeCode = code,
-            DeveloperProjects = (projectIds ?? Array.Empty<int>())
-                .Select(projectId => new DeveloperProject { ProjectId = projectId })
-                .ToList()
-        };
+        user.Developer = new Developer { FullName = fullName?.Trim() ?? string.Empty, EmployeeCode = code };
+        return user;
+    }
 
-        if (profile is not null)
-        {
-            ApplyProfile(user.Developer, profile, normalized);
-        }
-
-        // One save keeps the login, the developer profile, the project assignments and the welcome email together.
+    /// <summary>One save keeps the login, the developer profile, the project assignments and the welcome email together.</summary>
+    private async Task<User> SaveAccountAsync(User user)
+    {
         _users.Add(user);
-        await _notifications.DeveloperCreatedAsync(user, projectIds ?? Array.Empty<int>(), selfRegistered: profile is null);
         await _users.SaveAsync();
-        _logger.LogInformation("Developer account {DeveloperId} created", user.Developer.DeveloperId);
+        _logger.LogInformation("Developer account {DeveloperId} created", user.Developer!.DeveloperId);
         return user;
     }
 
@@ -96,11 +102,7 @@ public class DeveloperService
     {
         if (!string.IsNullOrEmpty(requestedCode))
         {
-            if (await EmployeeCodeExistsAsync(requestedCode))
-            {
-                throw AppException.Taken("employeeCode", "Employee code is already in use.");
-            }
-
+            await EnsureEmployeeCodeIsFreeAsync(requestedCode, 0);
             return requestedCode;
         }
 
@@ -109,199 +111,129 @@ public class DeveloperService
         {
             generated = $"DEV-{Guid.NewGuid().ToString("N")[..8].ToUpperInvariant()}";
         }
-        while (await EmployeeCodeExistsAsync(generated));
+        while (await EmployeeCodeExistsAsync(generated, 0));
 
         return generated;
     }
 
-    private Task<bool> EmployeeCodeExistsAsync(string code) =>
-        _developers.Query().AnyAsync(item => item.EmployeeCode == code);
+    private Task<bool> EmployeeCodeExistsAsync(string code, int exceptDeveloperId) =>
+        _developers.Query().AnyAsync(developer => developer.EmployeeCode == code && developer.DeveloperId != exceptDeveloperId);
 
-    public async Task<DeveloperDto> CreateAsync(CreateDeveloperRequest request)
+    private async Task EnsureEmployeeCodeIsFreeAsync(string code, int exceptDeveloperId)
     {
-        Require(request.JobTitle, "jobTitle", "Enter a job title.");
-        Require(request.Department, "department", "Enter a department.");
-        Require(request.EmploymentType, "employmentType", "Choose an employment type.");
-        Require(request.StartDate, "startDate", "Choose a start date.");
-
-        var projectIds = (request.ProjectIds ?? new List<int>()).Distinct().ToList();
-        if (await _projects.Query().CountAsync(item => projectIds.Contains(item.ProjectId) && !item.IsArchived) != projectIds.Count)
+        if (await EmployeeCodeExistsAsync(code, exceptDeveloperId))
         {
-            throw AppException.Invalid("projectIds", "One or more projects do not exist.");
+            throw AppException.Taken("employeeCode", "Employee code is already in use.");
         }
-
-        var user = await CreateAccountAsync(request.Email, request.Password, request.FullName, request.EmployeeCode, projectIds, request);
-        return await GetAsync(user.Developer!.DeveloperId) with { Warnings = await _changes.ConflictsAsync(projectIds) };
     }
+
+    private async Task EnsureEmailIsFreeAsync(string email, int exceptUserId)
+    {
+        if (await _users.Query().AnyAsync(user => user.Email == email && user.UserId != exceptUserId))
+        {
+            throw AppException.Taken("email", "Email is already registered.");
+        }
+    }
+
+    private static string NormalizeEmail(string email) => email.Trim().ToLowerInvariant();
 
     public async Task<DeveloperDto> UpdateAsync(int developerId, UpdateDeveloperRequest request)
     {
         var developer = await FindAsync(developerId);
-        var email = request.Email.Trim().ToLowerInvariant();
+        var email = NormalizeEmail(request.Email);
         var code = request.EmployeeCode.Trim();
-
         var revision = Revisions.Next(developer.Revision, request.Revision, "developer");
-        if (await _users.Query().AnyAsync(item => item.Email == email && item.UserId != developer.UserId))
-        {
-            throw AppException.Taken("email", "Email is already registered.");
-        }
-
-        if (await _developers.Query().AnyAsync(item => item.EmployeeCode == code && item.DeveloperId != developerId))
-        {
-            throw AppException.Taken("employeeCode", "Employee code is already in use.");
-        }
-
+        await EnsureEmailIsFreeAsync(email, developer.UserId);
+        await EnsureEmployeeCodeIsFreeAsync(code, developerId);
         if (!string.IsNullOrEmpty(request.NewPassword))
         {
             PasswordPolicy.Ensure(request.NewPassword, "newPassword");
         }
 
-        var deactivating = developer.User.IsActive && !request.IsActive;
-        var reactivating = !developer.User.IsActive && request.IsActive;
+        DeveloperProfile.EnsureKept(developer, request);
         var previousEmail = developer.User.Email;
         var previousManager = developer.ManagerEmail;
-        if (developer.User.Email != email || deactivating || !string.IsNullOrEmpty(request.NewPassword))
-        {
-            developer.User.SessionVersion++;
-        }
+        var wasActive = developer.User.IsActive;
 
-        // Older accounts may lack these details, but details that were filled in cannot be cleared.
-        KeepFilled(developer.FullName, request.FullName, "fullName", "Enter the developer's full name.");
-        KeepFilled(developer.JobTitle, request.JobTitle, "jobTitle", "Enter a job title.");
-        KeepFilled(developer.Department, request.Department, "department", "Enter a department.");
-        KeepFilled(developer.EmploymentType, request.EmploymentType, "employmentType", "Choose an employment type.");
-        if (developer.StartDate is not null && request.StartDate is not null)
-        {
-            Require(request.StartDate, "startDate", "Choose a start date.");
-        }
-
-        ApplyProfile(developer, request, email);
-        developer.User.Email = email;
+        DeveloperProfile.Apply(developer, request, email);
         developer.FullName = request.FullName?.Trim() ?? developer.FullName;
         developer.EmployeeCode = code;
-        developer.User.IsActive = request.IsActive;
         developer.Revision = revision;
-        if (!string.IsNullOrEmpty(request.NewPassword))
-        {
-            developer.User.PasswordHash = _passwordHasher.HashPassword(developer.User, request.NewPassword);
-            developer.User.FailedLoginCount = 0;
-            developer.User.LockedUntil = null;
-        }
-
-        if (deactivating)
-        {
-            await CloseAccessAsync(developerId);
-        }
-
-        if (previousEmail != email)
-        {
-            _notifications.EmailChanged(developer, previousEmail, email);
-        }
-
-        if (deactivating || reactivating)
-        {
-            _notifications.AccountStatusChanged(developer.User, developer);
-        }
-
-        if (request.IsActive)
-        {
-            if (!string.IsNullOrEmpty(request.NewPassword))
-            {
-                _notifications.PasswordReset(developer.User, developer);
-            }
-
-            if (developer.ManagerEmail != previousManager)
-            {
-                _notifications.ManagerAssigned(developer, email);
-            }
-        }
+        UpdateCredentials(developer.User, email, request);
+        await ApplyStatusAsync(developer, request.IsActive);
+        NotifyChanges(developer, previousEmail, previousManager, wasActive, request);
 
         await _developers.SaveAsync();
         return await GetAsync(developerId);
     }
 
-    private static void Require(string? value, string field, string message)
+    private void UpdateCredentials(User user, string email, UpdateDeveloperRequest request)
     {
-        if (string.IsNullOrWhiteSpace(value))
+        var resetsPassword = !string.IsNullOrEmpty(request.NewPassword);
+        var deactivating = user.IsActive && !request.IsActive;
+        if (user.Email != email || deactivating || resetsPassword)
         {
-            throw AppException.Invalid(field, message);
+            user.SessionVersion++;
+        }
+
+        user.Email = email;
+        if (resetsPassword)
+        {
+            user.PasswordHash = _passwordHasher.HashPassword(user, request.NewPassword!);
+            user.FailedLoginCount = 0;
+            user.LockedUntil = null;
         }
     }
 
-    private static void KeepFilled(string current, string? requested, string field, string message)
+    private async Task ApplyStatusAsync(Developer developer, bool active)
     {
-        if (current.Length > 0 && requested is not null)
+        var deactivating = developer.User.IsActive && !active;
+        developer.User.IsActive = active;
+        if (deactivating)
         {
-            Require(requested, field, message);
+            await CloseAccessAsync(developer.DeveloperId);
         }
     }
 
-    private static void ApplyProfile(Developer developer, DeveloperProfileRequest request, string email)
+    private void NotifyChanges(Developer developer, string previousEmail, string previousManager, bool wasActive,
+        UpdateDeveloperRequest request)
     {
-        if (request.PhoneNumber?.Trim() is { } phone)
+        var email = developer.User.Email;
+        if (previousEmail != email)
         {
-            var digits = phone.Count(char.IsAsciiDigit);
-            if (phone.Length > 0 && (!PhonePattern.IsMatch(phone) || digits is < 7 or > 15))
-            {
-                throw AppException.Invalid("phoneNumber", "Enter a valid phone number with 7 to 15 digits, such as +91 98765 43210.");
-            }
-
-            developer.PhoneNumber = phone;
+            _notifications.EmailChanged(developer, previousEmail, email);
         }
 
-        if (request.EmploymentType?.Trim() is { } type)
+        if (wasActive != request.IsActive)
         {
-            if (type.Length > 0 && !DeveloperProfileRequest.EmploymentTypes.Contains(type))
-            {
-                throw AppException.Invalid("employmentType", "Choose Full-time, Part-time, Contract or Intern.");
-            }
-
-            developer.EmploymentType = type;
+            _notifications.AccountStatusChanged(developer.User, developer);
         }
 
-        if (request.StartDate?.Trim() is { } start)
+        if (!request.IsActive)
         {
-            if (start.Length == 0)
-            {
-                developer.StartDate = null;
-            }
-            else if (!DateOnly.TryParseExact(start, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date))
-            {
-                throw AppException.Invalid("startDate", "Enter a valid start date.");
-            }
-            else
-            {
-                var today = DateOnly.FromDateTime(DateTime.UtcNow);
-                if (date != developer.StartDate && (date.Year < 1970 || date > today.AddYears(1)))
-                {
-                    throw AppException.Invalid("startDate", "Start date must be from 1 January 1970 up to one year from today.");
-                }
-
-                developer.StartDate = date;
-            }
+            return;
         }
 
-        developer.JobTitle = request.JobTitle?.Trim() ?? developer.JobTitle;
-        developer.Department = request.Department?.Trim() ?? developer.Department;
-        developer.Team = request.Team?.Trim() ?? developer.Team;
-        developer.Location = request.Location?.Trim() ?? developer.Location;
-        developer.ManagerName = request.ManagerName?.Trim() ?? developer.ManagerName;
-        developer.ManagerEmail = request.ManagerEmail?.Trim().ToLowerInvariant() ?? developer.ManagerEmail;
-        if (developer.ManagerEmail == email)
+        if (!string.IsNullOrEmpty(request.NewPassword))
         {
-            throw AppException.Invalid("managerEmail", "The manager's email must be different from the developer's email.");
+            _notifications.PasswordReset(developer.User, developer);
+        }
+
+        if (developer.ManagerEmail != previousManager)
+        {
+            _notifications.ManagerAssigned(developer, email);
         }
     }
 
     /// <summary>Revokes the developer's devices and closes their open tasks.</summary>
     private async Task CloseAccessAsync(int developerId)
     {
-        var devices = await _devices.Query().Where(item => item.DeveloperId == developerId && item.RevokedAt == null).ToListAsync();
-        devices.ForEach(item => item.RevokedAt = DateTime.UtcNow);
+        var devices = await _devices.Query().Where(device => device.DeveloperId == developerId && device.RevokedAt == null).ToListAsync();
+        devices.ForEach(device => device.RevokedAt = DateTime.UtcNow);
         var openTasks = await _tasks.Query()
-            .Where(item => item.Plan.DeveloperId == developerId && TaskStates.Open.Contains(item.Status))
+            .Where(task => task.Plan.DeveloperId == developerId && TaskStates.Open.Contains(task.Status))
             .ToListAsync();
-        openTasks.ForEach(item => item.Skip("The developer account was deactivated."));
+        openTasks.ForEach(task => task.Skip("The developer account was deactivated."));
     }
 
     /// <summary>Removes the account, or deactivates it when audit history must be kept.</summary>
@@ -309,22 +241,11 @@ public class DeveloperService
     {
         var developer = await FindAsync(developerId);
         var hasHistory = await _developers.Query()
-            .AnyAsync(item => item.DeveloperId == developerId && (item.AIPlans.Any() || item.Devices.Any()));
+            .AnyAsync(item => item.DeveloperId == developerId && (item.SetupPlans.Any() || item.Devices.Any()));
 
         if (hasHistory)
         {
-            var wasActive = developer.User.IsActive;
-            developer.User.IsActive = false;
-            if (wasActive)
-            {
-                _notifications.AccountStatusChanged(developer.User, developer);
-            }
-
-            developer.User.SessionVersion++;
-            developer.Revision++;
-            await CloseAccessAsync(developerId);
-            await _developers.SaveAsync();
-            _logger.LogInformation("Developer {DeveloperId} deactivated and devices revoked", developerId);
+            await DeactivateAsync(developer);
             return "Developer has onboarding history, so the account was deactivated and its devices were revoked.";
         }
 
@@ -334,38 +255,55 @@ public class DeveloperService
         return "Developer deleted.";
     }
 
+    private async Task DeactivateAsync(Developer developer)
+    {
+        var wasActive = developer.User.IsActive;
+        developer.User.IsActive = false;
+        if (wasActive)
+        {
+            _notifications.AccountStatusChanged(developer.User, developer);
+        }
+
+        developer.User.SessionVersion++;
+        developer.Revision++;
+        await CloseAccessAsync(developer.DeveloperId);
+        await _developers.SaveAsync();
+        _logger.LogInformation("Developer {DeveloperId} deactivated and devices revoked", developer.DeveloperId);
+    }
+
     private async Task<Developer> FindAsync(int developerId) =>
-        await _developers.Query().Include(item => item.User).FirstOrDefaultAsync(item => item.DeveloperId == developerId)
+        await _developers.Query().Include(developer => developer.User).FirstOrDefaultAsync(developer => developer.DeveloperId == developerId)
         ?? throw AppException.NotFound("Developer was not found.");
 
     private async Task<List<DeveloperDto>> ProjectToDtoAsync(IQueryable<Developer> query)
     {
         var cutoff = DateTime.UtcNow - AgentConnection.HeartbeatTimeout;
         var rows = await query
-            .OrderBy(item => item.EmployeeCode)
-            .Select(item => new
-            {
-                item.DeveloperId,
-                item.User.Email,
-                item.FullName,
-                item.EmployeeCode,
-                item.OnboardingStatus,
-                item.User.IsActive,
-                item.Revision,
-                Profile = new DeveloperProfileDto(item.PhoneNumber, item.JobTitle, item.Department, item.Team, item.Location,
-                    item.EmploymentType, item.StartDate, item.ManagerName, item.ManagerEmail),
-                Connected = item.Devices.Count(device => device.RevokedAt == null && device.Connection != null && device.Connection.LastHeartbeat >= cutoff),
-                Devices = item.Devices.Count(device => device.RevokedAt == null),
-                Projects = item.DeveloperProjects
+            .OrderBy(developer => developer.EmployeeCode)
+            .Select(developer => new DeveloperDto(
+                developer.DeveloperId,
+                developer.User.Email,
+                developer.FullName,
+                developer.EmployeeCode,
+                developer.OnboardingStatus,
+                developer.User.IsActive,
+                developer.Devices.Count(device => device.RevokedAt == null && device.Connection != null && device.Connection.LastHeartbeat >= cutoff),
+                developer.Devices.Count(device => device.RevokedAt == null),
+                0,
+                0,
+                developer.DeveloperProjects
                     .Where(link => !link.Project.IsArchived)
                     .Select(link => new ProjectRef(link.ProjectId, link.Project.Name))
-                    .ToList()
-            })
+                    .ToList(),
+                developer.Revision,
+                null,
+                new DeveloperProfileDto(developer.PhoneNumber, developer.JobTitle, developer.Department, developer.Team,
+                    developer.Location, developer.EmploymentType, developer.StartDate, developer.ManagerName, developer.ManagerEmail)))
             .ToListAsync();
 
-        var ids = rows.Select(item => item.DeveloperId).ToList();
+        var ids = rows.Select(row => row.DeveloperId).ToList();
         var counts = await _tasks.Query()
-            .Where(task => ids.Contains(task.Plan.DeveloperId) && task.Plan.Status == AIPlan.Active)
+            .Where(task => ids.Contains(task.Plan.DeveloperId) && task.Plan.Status == SetupPlan.Active)
             .GroupBy(task => task.Plan.DeveloperId)
             .Select(group => new
             {
@@ -373,15 +311,12 @@ public class DeveloperService
                 Total = group.Count(),
                 Completed = group.Count(task => task.Status == TaskStates.Completed)
             })
-            .ToDictionaryAsync(item => item.DeveloperId);
+            .ToDictionaryAsync(count => count.DeveloperId);
 
-        return rows.Select(item => new DeveloperDto(
-            item.DeveloperId, item.Email, item.FullName, item.EmployeeCode, item.OnboardingStatus, item.IsActive,
-            item.Connected, item.Devices,
-            counts.TryGetValue(item.DeveloperId, out var count) ? count.Completed : 0,
-            count?.Total ?? 0,
-            item.Projects,
-            item.Revision,
-            Profile: item.Profile)).ToList();
+        return rows
+            .Select(row => counts.TryGetValue(row.DeveloperId, out var count)
+                ? row with { CompletedTasks = count.Completed, TotalTasks = count.Total }
+                : row)
+            .ToList();
     }
 }

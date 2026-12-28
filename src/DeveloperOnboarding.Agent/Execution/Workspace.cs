@@ -26,7 +26,7 @@ public class Workspace
 
         if (!DeveloperOnboarding.Shared.InputRules.IsValidSubfolder(subfolder))
         {
-            throw new InvalidOperationException("Invalid working folder.");
+            throw new AgentTaskException("Invalid working folder.");
         }
 
         var current = repository;
@@ -36,7 +36,7 @@ public class Workspace
             var directory = new DirectoryInfo(current);
             if (directory.LinkTarget is not null || (directory.Exists && directory.Attributes.HasFlag(FileAttributes.ReparsePoint)))
             {
-                throw new InvalidOperationException($"{current} is a link and will not be used.");
+                throw new AgentTaskException($"{current} is a link and will not be used.");
             }
         }
 
@@ -47,7 +47,7 @@ public class Workspace
     {
         if (!IsValidFolderName(projectFolder) || !IsValidFolderName(repositoryFolder))
         {
-            throw new InvalidOperationException("Invalid project or repository folder name.");
+            throw new AgentTaskException("Invalid project or repository folder name.");
         }
 
         var project = Path.Combine(_root, projectFolder!);
@@ -58,7 +58,7 @@ public class Workspace
         {
             if (Directory.Exists(path) && new DirectoryInfo(path).Attributes.HasFlag(FileAttributes.ReparsePoint))
             {
-                throw new InvalidOperationException($"{path} is a link and will not be used.");
+                throw new AgentTaskException($"{path} is a link and will not be used.");
             }
         }
 
@@ -69,13 +69,13 @@ public class Workspace
     {
         if (!IsValidFolderName(projectFolder))
         {
-            throw new InvalidOperationException("Invalid project folder name.");
+            throw new AgentTaskException("Invalid project folder name.");
         }
 
         var project = Path.Combine(_root, projectFolder!);
         if (Directory.Exists(project) && new DirectoryInfo(project).Attributes.HasFlag(FileAttributes.ReparsePoint))
         {
-            throw new InvalidOperationException($"{project} is a link and will not be used.");
+            throw new AgentTaskException($"{project} is a link and will not be used.");
         }
 
         return project;

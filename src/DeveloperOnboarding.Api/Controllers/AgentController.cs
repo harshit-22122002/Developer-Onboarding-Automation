@@ -52,13 +52,16 @@ public class AgentRuntimeController : ControllerBase
 {
     private readonly DeviceService _devices;
     private readonly EnvironmentService _environment;
-    private readonly AutomationManagementService _automation;
+    private readonly TaskDispatchService _dispatch;
+    private readonly TaskResultService _results;
 
-    public AgentRuntimeController(DeviceService devices, EnvironmentService environment, AutomationManagementService automation)
+    public AgentRuntimeController(DeviceService devices, EnvironmentService environment, TaskDispatchService dispatch,
+        TaskResultService results)
     {
         _devices = devices;
         _environment = environment;
-        _automation = automation;
+        _dispatch = dispatch;
+        _results = results;
     }
 
     [AllowAnonymous]
@@ -78,14 +81,14 @@ public class AgentRuntimeController : ControllerBase
     [HttpGet("tasks/next")]
     public async Task<IActionResult> NextTask()
     {
-        var task = await _automation.ClaimNextAsync(User.DeviceId());
+        var task = await _dispatch.ClaimNextAsync(User.DeviceId());
         return task is null ? NoContent() : Ok(task);
     }
 
     [HttpPost("tasks/{id:int}/result")]
     public async Task<IActionResult> SubmitResult(int id, TaskResultRequest request)
     {
-        await _automation.SubmitResultAsync(User.DeviceId(), id, request);
+        await _results.SubmitResultAsync(User.DeviceId(), id, request);
         return Ok(new { message = "Result recorded." });
     }
 }

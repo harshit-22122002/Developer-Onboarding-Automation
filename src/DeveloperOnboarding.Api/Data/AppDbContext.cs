@@ -16,14 +16,14 @@ public class AppDbContext : DbContext
     public DbSet<Project> Projects => Set<Project>();
     public DbSet<DeveloperProject> DeveloperProjects => Set<DeveloperProject>();
     public DbSet<Repository> Repositories => Set<Repository>();
-    public DbSet<SoftwareRequirement> SoftwareRequirements => Set<SoftwareRequirement>();
+    public DbSet<ProjectRequirement> Requirements => Set<ProjectRequirement>();
     public DbSet<EnvironmentVariable> EnvironmentVariables => Set<EnvironmentVariable>();
     public DbSet<PairingCode> PairingCodes => Set<PairingCode>();
     public DbSet<Device> Devices => Set<Device>();
     public DbSet<AgentConnection> AgentConnections => Set<AgentConnection>();
     public DbSet<EnvironmentScan> EnvironmentScans => Set<EnvironmentScan>();
     public DbSet<InstalledSoftware> InstalledSoftware => Set<InstalledSoftware>();
-    public DbSet<AIPlan> AIPlans => Set<AIPlan>();
+    public DbSet<SetupPlan> SetupPlans => Set<SetupPlan>();
     public DbSet<OnboardingTask> OnboardingTasks => Set<OnboardingTask>();
     public DbSet<TaskApproval> TaskApprovals => Set<TaskApproval>();
     public DbSet<TaskExecutionLog> TaskExecutionLogs => Set<TaskExecutionLog>();
@@ -107,8 +107,9 @@ public class AppDbContext : DbContext
             entity.Property(item => item.Revision).IsConcurrencyToken();
         });
 
-        model.Entity<SoftwareRequirement>(entity =>
+        model.Entity<ProjectRequirement>(entity =>
         {
+            entity.ToTable("SoftwareRequirements");
             entity.HasKey(item => item.RequirementId);
             entity.Property(item => item.Category).HasMaxLength(20);
             entity.Property(item => item.SoftwareKey).HasMaxLength(50);
@@ -157,7 +158,7 @@ public class AppDbContext : DbContext
         {
             entity.HasKey(item => item.ScanId);
             entity.Property(item => item.MachineName).HasMaxLength(100);
-            entity.Property(item => item.OsInfo).HasMaxLength(300);
+            entity.Property(item => item.OperatingSystem).HasColumnName("OsInfo").HasMaxLength(300);
             entity.HasOne(item => item.Device).WithMany(device => device.EnvironmentScans).HasForeignKey(item => item.DeviceId);
         });
 
@@ -171,14 +172,15 @@ public class AppDbContext : DbContext
             entity.HasOne(item => item.Scan).WithMany(scan => scan.InstalledSoftware).HasForeignKey(item => item.ScanId);
         });
 
-        model.Entity<AIPlan>(entity =>
+        model.Entity<SetupPlan>(entity =>
         {
+            entity.ToTable("AIPlans");
             entity.HasKey(item => item.PlanId);
             entity.Property(item => item.Source).HasMaxLength(60);
             entity.Property(item => item.Status).HasMaxLength(20);
             entity.Property(item => item.OutdatedReason).HasMaxLength(300);
-            entity.HasOne(item => item.Project).WithMany(project => project.AIPlans).HasForeignKey(item => item.ProjectId).OnDelete(DeleteBehavior.Restrict);
-            entity.HasOne(item => item.Developer).WithMany(developer => developer.AIPlans).HasForeignKey(item => item.DeveloperId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(item => item.Project).WithMany(project => project.SetupPlans).HasForeignKey(item => item.ProjectId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(item => item.Developer).WithMany(developer => developer.SetupPlans).HasForeignKey(item => item.DeveloperId).OnDelete(DeleteBehavior.Restrict);
             entity.HasOne(item => item.Scan).WithMany().HasForeignKey(item => item.ScanId).OnDelete(DeleteBehavior.Restrict);
         });
 

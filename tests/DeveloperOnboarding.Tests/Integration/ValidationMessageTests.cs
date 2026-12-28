@@ -8,7 +8,8 @@ using DeveloperOnboarding.Shared;
 
 namespace DeveloperOnboarding.Tests.Integration;
 
-public partial class OnboardingWorkflowTests
+[Collection(ApiCollection.Name)]
+public class ValidationMessageTests(ApiFactory factory) : IntegrationTest(factory)
 {
     [Theory]
     [InlineData("fullName")]

@@ -8,7 +8,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace DeveloperOnboarding.Tests.Integration;
 
-public partial class OnboardingWorkflowTests
+[Collection(ApiCollection.Name)]
+public class EdgeCaseTests(ApiFactory factory) : IntegrationTest(factory)
 {
     [Fact]
     public async Task Deactivating_from_the_edit_form_closes_devices_and_tasks()
@@ -372,23 +373,5 @@ public partial class OnboardingWorkflowTests
         {
             _factory.Gemini.Response = null;
         }
-    }
-
-    private static async Task<TaskDto> TaskAsync(World world, int taskId) =>
-        (await world.Developer.GetFromJsonAsync<TaskDetailDto>($"/api/tasks/{taskId}"))!.Task;
-
-    private static async Task<ProjectDetailDto> CreateProjectAsync(HttpClient admin, string name)
-    {
-        var response = await admin.PostAsJsonAsync("/api/projects", new { name });
-        response.EnsureSuccessStatusCode();
-        return (await response.Content.ReadFromJsonAsync<ProjectDetailDto>())!;
-    }
-
-    private static async Task AssertFieldError(HttpResponseMessage response, HttpStatusCode status, string field)
-    {
-        var text = await response.Content.ReadAsStringAsync();
-        Assert.True(response.StatusCode == status, $"Expected {status} but got {response.StatusCode}: {text}");
-        using var document = JsonDocument.Parse(text);
-        Assert.True(document.RootElement.GetProperty("errors").TryGetProperty(field, out _), $"No error for {field}: {text}");
     }
 }

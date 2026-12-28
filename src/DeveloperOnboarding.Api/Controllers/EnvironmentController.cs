@@ -30,12 +30,12 @@ public class EnvironmentController : ControllerBase
 public class AIController : ControllerBase
 {
     private readonly PlanService _plans;
-    private readonly TaskService _tasks;
+    private readonly TaskAnalysisService _analysis;
 
-    public AIController(PlanService plans, TaskService tasks)
+    public AIController(PlanService plans, TaskAnalysisService analysis)
     {
         _plans = plans;
-        _tasks = tasks;
+        _analysis = analysis;
     }
 
     [HttpPost("analyze-environment")]
@@ -49,5 +49,5 @@ public class AIController : ControllerBase
 
     [HttpPost("analyze-error")]
     public async Task<ActionResult<ErrorAnalysisDto>> AnalyzeError(AnalyzeErrorRequest request) =>
-        Ok(await _tasks.AnalyzeErrorAsync(request.TaskId));
+        Ok(await _analysis.AnalyzeErrorAsync(request.TaskId));
 }

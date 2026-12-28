@@ -26,15 +26,23 @@ const NO_ERRORS: Record<string, string> = {}
  * Live validation. An error appears once a field has been edited or left, and updates on every keystroke.
  * Errors returned by the server stay on their field until that field changes.
  */
-export function useValidation<K extends string>(values: Record<K, string>, errors: Errors<K>, onChange: (field: K, value: string) => void, server: Record<string, string> = NO_ERRORS) {
+export function useValidation<K extends string>(
+  values: Record<K, string>,
+  errors: Errors<K>,
+  onChange: (field: K, value: string) => void,
+  server: Record<string, string> = NO_ERRORS,
+) {
   const prefix = useId()
   const [touched, setTouched] = useState<Partial<Record<K, boolean>>>({})
   const [submitted, setSubmitted] = useState(false)
-  const [dismissed, setDismissed] = useState<{ source: Record<string, string>; fields: string[] }>({ source: server, fields: [] })
+  const [dismissed, setDismissed] = useState<{ source: Record<string, string>; fields: string[] }>({
+    source: server,
+    fields: [],
+  })
   const hidden = dismissed.source === server ? dismissed.fields : []
 
   const fields = Object.keys(values) as K[]
-  const serverError = (field: K) => (hidden.includes(field) ? '' : server[field] ?? '')
+  const serverError = (field: K) => (hidden.includes(field) ? '' : (server[field] ?? ''))
   const errorOf = (field: K) => errors[field] || serverError(field)
   const firstServerError = fields.find((name) => server[name])
 
@@ -59,7 +67,9 @@ export function useValidation<K extends string>(values: Record<K, string>, error
           if (server[name]) setDismissed({ source: server, fields: [...hidden, name] })
         },
         // Leaving an untouched empty field is not reported; submitting the form reports it.
-        onBlur: () => { if (values[name]) setTouched((previous) => ({ ...previous, [name]: true })) },
+        onBlur: () => {
+          if (values[name]) setTouched((previous) => ({ ...previous, [name]: true }))
+        },
         'aria-invalid': Boolean(shown),
         'aria-describedby': `${id}-help`,
       },
@@ -99,12 +109,24 @@ function FieldShell({ label, binding, hint, optional, counter, children }: Field
   return (
     <div className={error ? 'field invalid' : 'field'}>
       <label htmlFor={control.id}>
-        {label}{optional ? <span className="optional"> (optional)</span> : null}
+        {label}
+        {optional ? <span className="optional"> (optional)</span> : null}
       </label>
       {children}
       <div className="field-help" id={`${control.id}-help`} aria-live="polite">
-        {error ? <span className="field-error"><Icon name="alert" small />{error}</span> : hint ? <span className="hint">{hint}</span> : null}
-        {counter && control.value.length > counter * 0.8 ? <span className="counter">{control.value.length}/{counter}</span> : null}
+        {error ? (
+          <span className="field-error">
+            <Icon name="alert" small />
+            {error}
+          </span>
+        ) : hint ? (
+          <span className="hint">{hint}</span>
+        ) : null}
+        {counter && control.value.length > counter * 0.8 ? (
+          <span className="counter">
+            {control.value.length}/{counter}
+          </span>
+        ) : null}
       </div>
     </div>
   )
@@ -112,19 +134,45 @@ function FieldShell({ label, binding, hint, optional, counter, children }: Field
 
 type InputProps = Omit<InputHTMLAttributes<HTMLInputElement>, keyof ControlProps>
 
-export function TextField({ label, binding, hint, optional, counter, type = 'text', ...rest }: FieldProps & InputProps) {
+export function TextField({
+  label,
+  binding,
+  hint,
+  optional,
+  counter,
+  type = 'text',
+  ...rest
+}: FieldProps & InputProps) {
   const [visible, setVisible] = useState(false)
   const input = useRef<HTMLInputElement>(null)
   const isPassword = type === 'password'
   return (
     <FieldShell label={label} binding={binding} hint={hint} optional={optional} counter={counter}>
       <div className="control">
-        <input ref={input} {...rest} {...binding.control} type={isPassword && visible ? 'text' : type} aria-required={!optional} />
+        <input
+          ref={input}
+          {...rest}
+          {...binding.control}
+          type={isPassword && visible ? 'text' : type}
+          aria-required={!optional}
+        />
         {isPassword ? (
-          <button type="button" className="reveal" aria-label={visible ? `Hide ${label.toLowerCase()}` : `Show ${label.toLowerCase()}`} onClick={() => { setVisible(!visible); input.current?.focus() }}>
+          <button
+            type="button"
+            className="reveal"
+            aria-label={visible ? `Hide ${label.toLowerCase()}` : `Show ${label.toLowerCase()}`}
+            onClick={() => {
+              setVisible(!visible)
+              input.current?.focus()
+            }}
+          >
             <Icon name={visible ? 'eyeOff' : 'eye'} small />
           </button>
-        ) : binding.valid && type !== 'date' ? <span className="valid-mark" aria-hidden="true"><Icon name="check" small /></span> : null}
+        ) : binding.valid && type !== 'date' ? (
+          <span className="valid-mark" aria-hidden="true">
+            <Icon name="check" small />
+          </span>
+        ) : null}
       </div>
     </FieldShell>
   )
@@ -145,7 +193,9 @@ type SelectProps = Omit<SelectHTMLAttributes<HTMLSelectElement>, keyof ControlPr
 export function SelectField({ label, binding, hint, optional, children, ...rest }: FieldProps & SelectProps) {
   return (
     <FieldShell label={label} binding={binding} hint={hint} optional={optional}>
-      <select {...rest} {...binding.control} aria-required={!optional}>{children}</select>
+      <select {...rest} {...binding.control} aria-required={!optional}>
+        {children}
+      </select>
     </FieldShell>
   )
 }

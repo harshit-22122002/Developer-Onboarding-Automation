@@ -37,12 +37,12 @@ public static class EnvFile
             var info = new FileInfo(path);
             if (info.Length > MaxExistingBytes)
             {
-                throw new InvalidOperationException($"{path} is too large to update.");
+                throw new AgentTaskException($"{path} is too large to update.");
             }
 
             if (info.IsReadOnly)
             {
-                throw new InvalidOperationException($"{path} is read-only. Clear the read-only attribute, then retry.");
+                throw new AgentTaskException($"{path} is read-only. Clear the read-only attribute, then retry.");
             }
 
             existing = File.ReadAllLines(path);
@@ -222,13 +222,13 @@ public static class EnvFile
     {
         if (Directory.Exists(path))
         {
-            throw new InvalidOperationException($"{path} is a folder and will not be replaced.");
+            throw new AgentTaskException($"{path} is a folder and will not be replaced.");
         }
 
         var file = new FileInfo(path);
         if (file.LinkTarget is not null || (file.Exists && file.Attributes.HasFlag(FileAttributes.ReparsePoint)))
         {
-            throw new InvalidOperationException($"{path} is a link and will not be used.");
+            throw new AgentTaskException($"{path} is a link and will not be used.");
         }
     }
 }

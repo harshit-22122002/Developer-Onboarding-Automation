@@ -1,11 +1,12 @@
 import { useState } from 'react'
 import type { SubmitEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { landingPath } from '../api'
+import { landingPath } from '../session'
 import { useAuth } from '../auth'
 import { TextField, useValidation } from '../forms'
 import type { RegistrationOptions } from '../types'
-import { PasswordRules, useAction, useApi } from '../ui'
+import { PasswordRules } from '../ui'
+import { useAction, useApi } from '../hooks'
 import { check, companyEmail, email, maxLength, password, personName, singleLine } from '../validation'
 import { AuthLayout } from './LoginPage'
 
@@ -16,17 +17,28 @@ export default function RegisterPage() {
   const action = useAction()
   const options = useApi<RegistrationOptions>('/api/auth/registration')
   const domains = options.data?.allowedDomains ?? []
-  const validation = useValidation(form, {
-    fullName: check(form.fullName, singleLine('Full name'), maxLength(150, 'Full name'), personName('Full name')),
-    email: check(form.email, email, companyEmail(domains)),
-    password: password(form.password),
-    confirmPassword: !form.confirmPassword ? 'Confirm your password.' : form.confirmPassword !== form.password ? 'The passwords do not match.' : '',
-  }, (field, value) => setForm((previous) => ({ ...previous, [field]: value })), action.fields)
+  const validation = useValidation(
+    form,
+    {
+      fullName: check(form.fullName, singleLine('Full name'), maxLength(150, 'Full name'), personName('Full name')),
+      email: check(form.email, email, companyEmail(domains)),
+      password: password(form.password),
+      confirmPassword: !form.confirmPassword
+        ? 'Confirm your password.'
+        : form.confirmPassword !== form.password
+          ? 'The passwords do not match.'
+          : '',
+    },
+    (field, value) => setForm((previous) => ({ ...previous, [field]: value })),
+    action.fields,
+  )
 
   async function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
     if (action.busy || !validation.validate()) return
-    const result = await action.run(() => register({ fullName: form.fullName.trim(), email: form.email.trim(), password: form.password }))
+    const result = await action.run(() =>
+      register({ fullName: form.fullName.trim(), email: form.email.trim(), password: form.password }),
+    )
     if (result) navigate(landingPath(result.value), { replace: true })
   }
 
@@ -36,7 +48,9 @@ export default function RegisterPage() {
         <div className="auth-form">
           <h1>Registration is closed</h1>
           <p className="muted">Ask your administrator to create your account.</p>
-          <Link className="button primary block" to="/">Back to sign in</Link>
+          <Link className="button primary block" to="/">
+            Back to sign in
+          </Link>
         </div>
       </AuthLayout>
     )
@@ -49,15 +63,48 @@ export default function RegisterPage() {
           <h1>Create your account</h1>
           <p className="muted">Use your company email address to join as a developer.</p>
         </div>
-        {action.error && !validation.showsServerError ? <p className="alert error" role="alert">{action.error}</p> : null}
-        <TextField label="Full name" optional counter={150} binding={validation.field('fullName')} placeholder="Your name" autoComplete="name" />
-        <TextField label="Work email" binding={validation.field('email')} type="email" placeholder={`you@${domains[0] ?? 'company.com'}`} autoComplete="username"
-          hint={domains.length ? `Accepted: ${domains.map((domain) => `@${domain}`).join(', ')}` : undefined} />
-        <TextField label="Password" binding={validation.field('password')} type="password" placeholder="Choose a password" autoComplete="new-password" />
+        {action.error && !validation.showsServerError ? (
+          <p className="alert error" role="alert">
+            {action.error}
+          </p>
+        ) : null}
+        <TextField
+          label="Full name"
+          optional
+          counter={150}
+          binding={validation.field('fullName')}
+          placeholder="Your name"
+          autoComplete="name"
+        />
+        <TextField
+          label="Work email"
+          binding={validation.field('email')}
+          type="email"
+          placeholder={`you@${domains[0] ?? 'company.com'}`}
+          autoComplete="username"
+          hint={domains.length ? `Accepted: ${domains.map((domain) => `@${domain}`).join(', ')}` : undefined}
+        />
+        <TextField
+          label="Password"
+          binding={validation.field('password')}
+          type="password"
+          placeholder="Choose a password"
+          autoComplete="new-password"
+        />
         <PasswordRules password={form.password} />
-        <TextField label="Confirm password" binding={validation.field('confirmPassword')} type="password" placeholder="Repeat your password" autoComplete="new-password" />
-        <button type="submit" className="primary block" disabled={action.busy}>{action.busy ? 'Creating account...' : 'Create account'}</button>
-        <p className="muted auth-link">Already have an account? <Link to="/">Sign in</Link></p>
+        <TextField
+          label="Confirm password"
+          binding={validation.field('confirmPassword')}
+          type="password"
+          placeholder="Repeat your password"
+          autoComplete="new-password"
+        />
+        <button type="submit" className="primary block" disabled={action.busy}>
+          {action.busy ? 'Creating account...' : 'Create account'}
+        </button>
+        <p className="muted auth-link">
+          Already have an account? <Link to="/">Sign in</Link>
+        </p>
       </form>
     </AuthLayout>
   )

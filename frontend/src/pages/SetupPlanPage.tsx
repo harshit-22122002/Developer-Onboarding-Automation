@@ -2,7 +2,11 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Icon } from '../icons'
 import type { BulkDecisionResult, Plan, Task } from '../types'
-import { AiCard, Badge, Empty, Journey, Messages, Page, Panel, Warnings, plural, send, timeAgo, useAction, useApi } from '../ui'
+import { AiCard, Journey } from '../onboarding'
+import { Badge, Empty, Messages, Page, Panel, Warnings } from '../ui'
+import { plural, timeAgo } from '../format'
+import { send } from '../api'
+import { useAction, useApi } from '../hooks'
 
 const MAX_BULK = 100
 
@@ -21,11 +25,15 @@ export default function SetupPlanPage() {
         <Panel>
           <Empty icon="spark">
             <p>No setup plan yet.</p>
-            <Link className="button primary" to="/developer/environment">Scan and generate a plan</Link>
+            <Link className="button primary" to="/developer/environment">
+              Scan and generate a plan
+            </Link>
           </Empty>
         </Panel>
       ) : null}
-      {plans.data?.map((plan) => <PlanPanel key={plan.planId} plan={plan} reload={plans.reload} />)}
+      {plans.data?.map((plan) => (
+        <PlanPanel key={plan.planId} plan={plan} reload={plans.reload} />
+      ))}
     </Page>
   )
 }
@@ -39,7 +47,10 @@ function PlanPanel({ plan, reload }: { plan: Plan; reload: () => void }) {
 
   async function decide(task: Task, decision: 'approve' | 'reject') {
     setSkipped([])
-    await action.run(() => send(`/api/tasks/${task.taskId}/${decision}`, 'POST', {}), decision === 'approve' ? 'Task approved.' : 'Task rejected.')
+    await action.run(
+      () => send(`/api/tasks/${task.taskId}/${decision}`, 'POST', {}),
+      decision === 'approve' ? 'Task approved.' : 'Task rejected.',
+    )
     reload()
   }
 
@@ -55,7 +66,8 @@ function PlanPanel({ plan, reload }: { plan: Plan; reload: () => void }) {
     setSkipped(result.value.skipped)
   }
 
-  const toggle = (id: number) => setSelected(selected.includes(id) ? selected.filter((item) => item !== id) : [...selected, id])
+  const toggle = (id: number) =>
+    setSelected(selected.includes(id) ? selected.filter((item) => item !== id) : [...selected, id])
   const allChosen = chosen.length > 0 && chosen.length === eligible.length
 
   return (
@@ -64,8 +76,12 @@ function PlanPanel({ plan, reload }: { plan: Plan; reload: () => void }) {
       <Warnings title="Some tasks were not changed" items={skipped} />
       {plan.outdatedReason ? (
         <div className="alert warn between" role="status">
-          <span><b>This plan is out of date.</b> {plan.outdatedReason}</span>
-          <Link className="button sm" to={`/developer/environment?project=${plan.projectId}`}>Generate a new plan</Link>
+          <span>
+            <b>This plan is out of date.</b> {plan.outdatedReason}
+          </span>
+          <Link className="button sm" to={`/developer/environment?project=${plan.projectId}`}>
+            Generate a new plan
+          </Link>
         </div>
       ) : null}
       <Warnings items={plan.warnings} />
@@ -76,35 +92,76 @@ function PlanPanel({ plan, reload }: { plan: Plan; reload: () => void }) {
       <Panel
         flush
         title={plural(plan.tasks.length, 'task')}
-        subtitle={<span className="row"><Icon name="shield" small />Only approved tasks run</span>}
-        actions={eligible.length ? (
-          <button type="button" className="sm" onClick={() => setSelected(allChosen ? [] : eligible)}>{allChosen ? 'Clear selection' : 'Select all'}</button>
-        ) : null}
+        subtitle={
+          <span className="row">
+            <Icon name="shield" small />
+            Only approved tasks run
+          </span>
+        }
+        actions={
+          eligible.length ? (
+            <button type="button" className="sm" onClick={() => setSelected(allChosen ? [] : eligible)}>
+              {allChosen ? 'Clear selection' : 'Select all'}
+            </button>
+          ) : null
+        }
       >
         {plan.tasks.length === 0 ? <Empty icon="check">Your environment already meets every requirement.</Empty> : null}
         {plan.tasks.map((task) => (
           <div className="task" key={task.taskId}>
             <div className="pick">
               {eligible.includes(task.taskId) ? (
-                <input type="checkbox" aria-label={`Select ${task.title}`} checked={chosen.includes(task.taskId)} onChange={() => toggle(task.taskId)} />
+                <input
+                  type="checkbox"
+                  aria-label={`Select ${task.title}`}
+                  checked={chosen.includes(task.taskId)}
+                  onChange={() => toggle(task.taskId)}
+                />
               ) : null}
             </div>
             <span className="num">{task.sequence}</span>
             <div>
-              <Link className="title" to={`/developer/tasks/${task.taskId}`}>{task.title}</Link>
+              <Link className="title" to={`/developer/tasks/${task.taskId}`}>
+                {task.title}
+              </Link>
               <div className="muted small break">{task.description}</div>
               <div className="meta">
                 <Badge value={task.status} />
-                {task.targetVersion || task.currentVersion ? <span className="chip mono">{task.currentVersion || 'Not installed'} → {task.targetVersion || 'Latest'}</span> : null}
+                {task.targetVersion || task.currentVersion ? (
+                  <span className="chip mono">
+                    {task.currentVersion || 'Not installed'} → {task.targetVersion || 'Latest'}
+                  </span>
+                ) : null}
                 <span className="muted small">{task.reason}</span>
               </div>
               {task.statusNote ? <div className="note small">{task.statusNote}</div> : null}
-              {task.blockedReason ? <div className="muted small" style={{ marginTop: 6 }}>{task.blockedReason}</div> : null}
+              {task.blockedReason ? (
+                <div className="muted small" style={{ marginTop: 6 }}>
+                  {task.blockedReason}
+                </div>
+              ) : null}
             </div>
             <div className="row">
-              {canReject(task) ? <button type="button" className="sm danger" onClick={() => decide(task, 'reject')} disabled={action.busy}>Reject</button> : null}
-              {canApprove(task) ? <button type="button" className="sm" onClick={() => decide(task, 'approve')} disabled={action.busy}>Approve</button> : null}
-              {task.status === 'Failed' ? <Link className="button sm" to={`/developer/tasks/${task.taskId}`}>Review failure</Link> : null}
+              {canReject(task) ? (
+                <button
+                  type="button"
+                  className="sm danger"
+                  onClick={() => decide(task, 'reject')}
+                  disabled={action.busy}
+                >
+                  Reject
+                </button>
+              ) : null}
+              {canApprove(task) ? (
+                <button type="button" className="sm" onClick={() => decide(task, 'approve')} disabled={action.busy}>
+                  Approve
+                </button>
+              ) : null}
+              {task.status === 'Failed' ? (
+                <Link className="button sm" to={`/developer/tasks/${task.taskId}`}>
+                  Review failure
+                </Link>
+              ) : null}
             </div>
           </div>
         ))}
@@ -112,11 +169,29 @@ function PlanPanel({ plan, reload }: { plan: Plan; reload: () => void }) {
       {chosen.length ? (
         <div className="bulk">
           <span className="grow" role="status">
-            {chosen.length > MAX_BULK ? `${chosen.length} tasks selected. Select at most ${MAX_BULK} at once.` : `${plural(chosen.length, 'task')} selected`}
+            {chosen.length > MAX_BULK
+              ? `${chosen.length} tasks selected. Select at most ${MAX_BULK} at once.`
+              : `${plural(chosen.length, 'task')} selected`}
           </span>
-          <button type="button" onClick={() => setSelected([])}>Clear</button>
-          <button type="button" className="danger" onClick={() => bulk('Rejected')} disabled={action.busy || chosen.length > MAX_BULK}>Reject</button>
-          <button type="button" className="primary" onClick={() => bulk('Approved')} disabled={action.busy || chosen.length > MAX_BULK}>Approve selected</button>
+          <button type="button" onClick={() => setSelected([])}>
+            Clear
+          </button>
+          <button
+            type="button"
+            className="danger"
+            onClick={() => bulk('Rejected')}
+            disabled={action.busy || chosen.length > MAX_BULK}
+          >
+            Reject
+          </button>
+          <button
+            type="button"
+            className="primary"
+            onClick={() => bulk('Approved')}
+            disabled={action.busy || chosen.length > MAX_BULK}
+          >
+            Approve selected
+          </button>
         </div>
       ) : null}
     </div>

@@ -124,7 +124,7 @@ dotnet run --project src/DeveloperOnboarding.Agent -- --Agent:DryRun=false
 
 ```powershell
 dotnet test
-cd frontend; npm run build
+cd frontend; npm test; npm run lint; npm run format:check; npm run build
 cd ../mailer; npm test
 ```
 

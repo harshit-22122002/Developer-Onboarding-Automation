@@ -22,55 +22,6 @@ namespace DeveloperOnboarding.Api.Data.Migrations
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
-            modelBuilder.Entity("DeveloperOnboarding.Api.Entities.AIPlan", b =>
-                {
-                    b.Property<int>("PlanId")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("int");
-
-                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("PlanId"));
-
-                    b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("datetime2");
-
-                    b.Property<int>("DeveloperId")
-                        .HasColumnType("int");
-
-                    b.Property<string>("OutdatedReason")
-                        .HasMaxLength(300)
-                        .HasColumnType("nvarchar(300)");
-
-                    b.Property<int>("ProjectId")
-                        .HasColumnType("int");
-
-                    b.Property<int>("ScanId")
-                        .HasColumnType("int");
-
-                    b.Property<string>("Source")
-                        .IsRequired()
-                        .HasMaxLength(60)
-                        .HasColumnType("nvarchar(60)");
-
-                    b.Property<string>("Status")
-                        .IsRequired()
-                        .HasMaxLength(20)
-                        .HasColumnType("nvarchar(20)");
-
-                    b.Property<string>("Summary")
-                        .IsRequired()
-                        .HasColumnType("nvarchar(max)");
-
-                    b.HasKey("PlanId");
-
-                    b.HasIndex("DeveloperId");
-
-                    b.HasIndex("ProjectId");
-
-                    b.HasIndex("ScanId");
-
-                    b.ToTable("AIPlans");
-                });
-
             modelBuilder.Entity("DeveloperOnboarding.Api.Entities.AgentConnection", b =>
                 {
                     b.Property<int>("ConnectionId")
@@ -316,10 +267,11 @@ namespace DeveloperOnboarding.Api.Data.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
 
-                    b.Property<string>("OsInfo")
+                    b.Property<string>("OperatingSystem")
                         .IsRequired()
                         .HasMaxLength(300)
-                        .HasColumnType("nvarchar(300)");
+                        .HasColumnType("nvarchar(300)")
+                        .HasColumnName("OsInfo");
 
                     b.Property<DateTime>("ScannedAt")
                         .HasColumnType("datetime2");
@@ -592,6 +544,59 @@ namespace DeveloperOnboarding.Api.Data.Migrations
                     b.ToTable("Projects");
                 });
 
+            modelBuilder.Entity("DeveloperOnboarding.Api.Entities.ProjectRequirement", b =>
+                {
+                    b.Property<int>("RequirementId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("RequirementId"));
+
+                    b.Property<string>("ApprovedSource")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<int>("ProjectId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("RequiredVersion")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<int>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("int");
+
+                    b.Property<string>("SoftwareKey")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("SoftwareName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("VersionRule")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.HasKey("RequirementId");
+
+                    b.HasIndex("ProjectId", "SoftwareKey")
+                        .IsUnique();
+
+                    b.ToTable("SoftwareRequirements", (string)null);
+                });
+
             modelBuilder.Entity("DeveloperOnboarding.Api.Entities.Repository", b =>
                 {
                     b.Property<int>("RepositoryId")
@@ -660,57 +665,53 @@ namespace DeveloperOnboarding.Api.Data.Migrations
                     b.ToTable("Roles");
                 });
 
-            modelBuilder.Entity("DeveloperOnboarding.Api.Entities.SoftwareRequirement", b =>
+            modelBuilder.Entity("DeveloperOnboarding.Api.Entities.SetupPlan", b =>
                 {
-                    b.Property<int>("RequirementId")
+                    b.Property<int>("PlanId")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("int");
 
-                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("RequirementId"));
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("PlanId"));
 
-                    b.Property<string>("ApprovedSource")
-                        .IsRequired()
-                        .HasMaxLength(200)
-                        .HasColumnType("nvarchar(200)");
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
 
-                    b.Property<string>("Category")
-                        .IsRequired()
-                        .HasMaxLength(20)
-                        .HasColumnType("nvarchar(20)");
+                    b.Property<int>("DeveloperId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("OutdatedReason")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
 
                     b.Property<int>("ProjectId")
                         .HasColumnType("int");
 
-                    b.Property<string>("RequiredVersion")
-                        .IsRequired()
-                        .HasMaxLength(30)
-                        .HasColumnType("nvarchar(30)");
-
-                    b.Property<int>("Revision")
-                        .IsConcurrencyToken()
+                    b.Property<int>("ScanId")
                         .HasColumnType("int");
 
-                    b.Property<string>("SoftwareKey")
+                    b.Property<string>("Source")
                         .IsRequired()
-                        .HasMaxLength(50)
-                        .HasColumnType("nvarchar(50)");
+                        .HasMaxLength(60)
+                        .HasColumnType("nvarchar(60)");
 
-                    b.Property<string>("SoftwareName")
-                        .IsRequired()
-                        .HasMaxLength(100)
-                        .HasColumnType("nvarchar(100)");
-
-                    b.Property<string>("VersionRule")
+                    b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(20)
                         .HasColumnType("nvarchar(20)");
 
-                    b.HasKey("RequirementId");
+                    b.Property<string>("Summary")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
 
-                    b.HasIndex("ProjectId", "SoftwareKey")
-                        .IsUnique();
+                    b.HasKey("PlanId");
 
-                    b.ToTable("SoftwareRequirements");
+                    b.HasIndex("DeveloperId");
+
+                    b.HasIndex("ProjectId");
+
+                    b.HasIndex("ScanId");
+
+                    b.ToTable("AIPlans", (string)null);
                 });
 
             modelBuilder.Entity("DeveloperOnboarding.Api.Entities.TaskApproval", b =>
@@ -850,33 +851,6 @@ namespace DeveloperOnboarding.Api.Data.Migrations
                     b.ToTable("Users");
                 });
 
-            modelBuilder.Entity("DeveloperOnboarding.Api.Entities.AIPlan", b =>
-                {
-                    b.HasOne("DeveloperOnboarding.Api.Entities.Developer", "Developer")
-                        .WithMany("AIPlans")
-                        .HasForeignKey("DeveloperId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.HasOne("DeveloperOnboarding.Api.Entities.Project", "Project")
-                        .WithMany("AIPlans")
-                        .HasForeignKey("ProjectId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.HasOne("DeveloperOnboarding.Api.Entities.EnvironmentScan", "Scan")
-                        .WithMany()
-                        .HasForeignKey("ScanId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.Navigation("Developer");
-
-                    b.Navigation("Project");
-
-                    b.Navigation("Scan");
-                });
-
             modelBuilder.Entity("DeveloperOnboarding.Api.Entities.AgentConnection", b =>
                 {
                     b.HasOne("DeveloperOnboarding.Api.Entities.Device", "Device")
@@ -964,7 +938,7 @@ namespace DeveloperOnboarding.Api.Data.Migrations
 
             modelBuilder.Entity("DeveloperOnboarding.Api.Entities.OnboardingTask", b =>
                 {
-                    b.HasOne("DeveloperOnboarding.Api.Entities.AIPlan", "Plan")
+                    b.HasOne("DeveloperOnboarding.Api.Entities.SetupPlan", "Plan")
                         .WithMany("Tasks")
                         .HasForeignKey("PlanId")
                         .OnDelete(DeleteBehavior.Cascade)
@@ -984,6 +958,17 @@ namespace DeveloperOnboarding.Api.Data.Migrations
                     b.Navigation("Developer");
                 });
 
+            modelBuilder.Entity("DeveloperOnboarding.Api.Entities.ProjectRequirement", b =>
+                {
+                    b.HasOne("DeveloperOnboarding.Api.Entities.Project", "Project")
+                        .WithMany("Requirements")
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Project");
+                });
+
             modelBuilder.Entity("DeveloperOnboarding.Api.Entities.Repository", b =>
                 {
                     b.HasOne("DeveloperOnboarding.Api.Entities.Project", "Project")
@@ -995,15 +980,31 @@ namespace DeveloperOnboarding.Api.Data.Migrations
                     b.Navigation("Project");
                 });
 
-            modelBuilder.Entity("DeveloperOnboarding.Api.Entities.SoftwareRequirement", b =>
+            modelBuilder.Entity("DeveloperOnboarding.Api.Entities.SetupPlan", b =>
                 {
-                    b.HasOne("DeveloperOnboarding.Api.Entities.Project", "Project")
-                        .WithMany("SoftwareRequirements")
-                        .HasForeignKey("ProjectId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                    b.HasOne("DeveloperOnboarding.Api.Entities.Developer", "Developer")
+                        .WithMany("SetupPlans")
+                        .HasForeignKey("DeveloperId")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("DeveloperOnboarding.Api.Entities.Project", "Project")
+                        .WithMany("SetupPlans")
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("DeveloperOnboarding.Api.Entities.EnvironmentScan", "Scan")
+                        .WithMany()
+                        .HasForeignKey("ScanId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Developer");
+
                     b.Navigation("Project");
+
+                    b.Navigation("Scan");
                 });
 
             modelBuilder.Entity("DeveloperOnboarding.Api.Entities.TaskApproval", b =>
@@ -1055,18 +1056,13 @@ namespace DeveloperOnboarding.Api.Data.Migrations
                     b.Navigation("Role");
                 });
 
-            modelBuilder.Entity("DeveloperOnboarding.Api.Entities.AIPlan", b =>
-                {
-                    b.Navigation("Tasks");
-                });
-
             modelBuilder.Entity("DeveloperOnboarding.Api.Entities.Developer", b =>
                 {
-                    b.Navigation("AIPlans");
-
                     b.Navigation("DeveloperProjects");
 
                     b.Navigation("Devices");
+
+                    b.Navigation("SetupPlans");
                 });
 
             modelBuilder.Entity("DeveloperOnboarding.Api.Entities.Device", b =>
@@ -1090,20 +1086,25 @@ namespace DeveloperOnboarding.Api.Data.Migrations
 
             modelBuilder.Entity("DeveloperOnboarding.Api.Entities.Project", b =>
                 {
-                    b.Navigation("AIPlans");
-
                     b.Navigation("DeveloperProjects");
 
                     b.Navigation("EnvironmentVariables");
 
                     b.Navigation("Repositories");
 
-                    b.Navigation("SoftwareRequirements");
+                    b.Navigation("Requirements");
+
+                    b.Navigation("SetupPlans");
                 });
 
             modelBuilder.Entity("DeveloperOnboarding.Api.Entities.Role", b =>
                 {
                     b.Navigation("Users");
+                });
+
+            modelBuilder.Entity("DeveloperOnboarding.Api.Entities.SetupPlan", b =>
+                {
+                    b.Navigation("Tasks");
                 });
 
             modelBuilder.Entity("DeveloperOnboarding.Api.Entities.User", b =>

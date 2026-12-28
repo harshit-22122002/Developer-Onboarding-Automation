@@ -44,7 +44,7 @@ public class EnvironmentVariableService
         await ApplyAsync(variable, request);
         _variables.Add(variable);
         await SaveChangeAsync(projectId);
-        return ToDto(variable, includeValue: true);
+        return ToDtoWithValue(variable);
     }
 
     public async Task<EnvironmentVariableDto> UpdateAsync(int variableId, SaveEnvironmentVariableRequest request)
@@ -53,13 +53,13 @@ public class EnvironmentVariableService
         var revision = Revisions.Next(variable.Revision, request.Revision, "environment variable");
         if (IsUnchanged(variable, request.Name.Trim(), request.Value))
         {
-            return ToDto(variable, includeValue: true);
+            return ToDtoWithValue(variable);
         }
 
         await ApplyAsync(variable, request);
         variable.Revision = revision;
         await SaveChangeAsync(variable.ProjectId);
-        return ToDto(variable, includeValue: true);
+        return ToDtoWithValue(variable);
     }
 
     /// <summary>Creates or updates every variable in one save, so a bad entry leaves nothing half imported.</summary>
@@ -118,7 +118,7 @@ public class EnvironmentVariableService
             await SaveChangeAsync(projectId);
         }
 
-        return result.Select(item => ToDto(item, includeValue: true)).ToList();
+        return result.Select(item => ToDtoWithValue(item)).ToList();
     }
 
     public async Task DeleteAsync(int variableId)
@@ -131,22 +131,20 @@ public class EnvironmentVariableService
     public async Task RemoveAllAsync(int projectId) =>
         _variables.RemoveRange(await _variables.Query().Where(item => item.ProjectId == projectId).ToListAsync());
 
-    public EnvironmentVariableDto ToDto(EnvironmentVariable variable, bool includeValue)
-    {
-        string? value = null;
-        if (includeValue)
-        {
-            try
-            {
-                value = _protector.Unprotect(variable.ProtectedValue);
-            }
-            catch (CryptographicException)
-            {
-                // Left empty so an administrator can still open the project and enter the value again.
-            }
-        }
+    public static EnvironmentVariableDto ToDto(EnvironmentVariable variable) =>
+        new(variable.EnvironmentVariableId, variable.ProjectId, variable.Name, null, variable.Revision);
 
-        return new(variable.EnvironmentVariableId, variable.ProjectId, variable.Name, value, variable.Revision);
+    public EnvironmentVariableDto ToDtoWithValue(EnvironmentVariable variable)
+    {
+        try
+        {
+            return ToDto(variable) with { Value = _protector.Unprotect(variable.ProtectedValue) };
+        }
+        catch (CryptographicException)
+        {
+            // Left empty so an administrator can still open the project and enter the value again.
+            return ToDto(variable);
+        }
     }
 
     /// <summary>Decrypted values for the Local Agent, or null when one of them cannot be read.</summary>
@@ -171,7 +169,7 @@ public class EnvironmentVariableService
             .Select(item => $"{item.Name}={item.ProtectedValue}")));
 
     private bool IsUnchanged(EnvironmentVariable variable, string name, string value) =>
-        variable.Name == name && ToDto(variable, includeValue: true).Value == value;
+        variable.Name == name && ToDtoWithValue(variable).Value == value;
 
     private async Task EnsureProjectAsync(int projectId)
     {

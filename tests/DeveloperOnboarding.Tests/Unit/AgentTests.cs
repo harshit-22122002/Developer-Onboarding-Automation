@@ -27,7 +27,7 @@ public class AgentTests
     {
         const string url = "https://github.com/a/b.git";
         Assert.NotNull(TaskValidator.Validate(Task(TaskActions.CloneRepository, url: url, branch: "main", project: "..", repository: "b")));
-        Assert.Throws<InvalidOperationException>(() => new Workspace(Path.GetTempPath()).Resolve("a", @"..\..\Windows"));
+        Assert.Throws<AgentTaskException>(() => new Workspace(Path.GetTempPath()).Resolve("a", @"..\..\Windows"));
     }
 
     [Fact]

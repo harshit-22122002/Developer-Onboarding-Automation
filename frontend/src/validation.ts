@@ -11,16 +11,31 @@ export function check(value: string, ...rules: Rule[]): string {
   return ''
 }
 
-export const required = (message: string): Rule => (value) => (value.trim() ? '' : message)
-export const maxLength = (limit: number, label: string): Rule => (value) => (value.trim().length > limit ? `${label} can be at most ${limit} characters.` : '')
-export const singleLine = (label: string): Rule => (value) => (/\p{Cc}/u.test(value) ? `${label} cannot contain line breaks or control characters.` : '')
+export const required =
+  (message: string): Rule =>
+  (value) =>
+    value.trim() ? '' : message
+export const maxLength =
+  (limit: number, label: string): Rule =>
+  (value) =>
+    value.trim().length > limit ? `${label} can be at most ${limit} characters.` : ''
+export const singleLine =
+  (label: string): Rule =>
+  (value) =>
+    /\p{Cc}/u.test(value) ? `${label} cannot contain line breaks or control characters.` : ''
 
-export const personName = (label: string): Rule => (value) => {
-  const text = value.trim()
-  return !text || /^[\p{L}\p{M}][\p{L}\p{M} .'’-]*$/u.test(text) ? '' : `${label} can contain only letters, spaces, apostrophes, hyphens and full stops.`
-}
-export const meaningful = (label: string): Rule => (value) =>
-  !value.trim() || /[\p{L}\p{Nd}]/u.test(value) ? '' : `${label} must include at least one letter or number.`
+export const personName =
+  (label: string): Rule =>
+  (value) => {
+    const text = value.trim()
+    return !text || /^[\p{L}\p{M}][\p{L}\p{M} .'’-]*$/u.test(text)
+      ? ''
+      : `${label} can contain only letters, spaces, apostrophes, hyphens and full stops.`
+  }
+export const meaningful =
+  (label: string): Rule =>
+  (value) =>
+    !value.trim() || /[\p{L}\p{Nd}]/u.test(value) ? '' : `${label} must include at least one letter or number.`
 
 const LOCAL = "[\\p{L}\\p{Nd}!#$%&'*+/=?^_`{|}~-]+"
 const LABEL = '[\\p{L}\\p{Nd}](?:[\\p{L}\\p{Nd}-]*[\\p{L}\\p{Nd}])?'
@@ -33,11 +48,15 @@ export const email: Rule = (value) => {
   return EMAIL.test(text) && text.indexOf('@') <= 64 ? '' : 'Enter a valid email address, such as name@company.com.'
 }
 
-export const companyEmail = (domains: string[]): Rule => (value) => {
-  if (!domains.length) return ''
-  const domain = value.trim().toLowerCase().split('@').pop() ?? ''
-  return domains.includes(domain) ? '' : `Use your company email address (${domains.map((item) => `@${item}`).join(', ')}).`
-}
+export const companyEmail =
+  (domains: string[]): Rule =>
+  (value) => {
+    if (!domains.length) return ''
+    const domain = value.trim().toLowerCase().split('@').pop() ?? ''
+    return domains.includes(domain)
+      ? ''
+      : `Use your company email address (${domains.map((item) => `@${item}`).join(', ')}).`
+  }
 
 export const PASSWORD_RULES: [string, (value: string) => boolean][] = [
   ['8+ characters', (value) => value.length >= 8],
@@ -78,7 +97,9 @@ export const startDate: Rule = (value) => {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(date.getTime())) return 'Enter a valid start date.'
   const limit = new Date()
   limit.setUTCFullYear(limit.getUTCFullYear() + 1)
-  return date.getUTCFullYear() < 1970 || date > limit ? 'Start date must be from 1 January 1970 up to one year from today.' : ''
+  return date.getUTCFullYear() < 1970 || date > limit
+    ? 'Start date must be from 1 January 1970 up to one year from today.'
+    : ''
 }
 
 const RESERVED = /^(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])$/i
@@ -91,15 +112,17 @@ export function folderName(name: string): string {
 }
 
 /** Flags a name that another item already uses, including names that map to the same folder. */
-export const uniqueName = (others: string[], kind: string): Rule => (value) => {
-  const text = value.trim()
-  const folder = folderName(text).toLowerCase()
-  const clash = others.find((other) => folderName(other).toLowerCase() === folder)
-  if (!clash) return ''
-  return clash.toLowerCase() === text.toLowerCase()
-    ? `A ${kind} with this name already exists.`
-    : `This name uses the same folder as "${clash}". Choose a different name.`
-}
+export const uniqueName =
+  (others: string[], kind: string): Rule =>
+  (value) => {
+    const text = value.trim()
+    const folder = folderName(text).toLowerCase()
+    const clash = others.find((other) => folderName(other).toLowerCase() === folder)
+    if (!clash) return ''
+    return clash.toLowerCase() === text.toLowerCase()
+      ? `A ${kind} with this name already exists.`
+      : `This name uses the same folder as "${clash}". Choose a different name.`
+  }
 
 const HTTPS_REPOSITORY = /^https:\/\/[A-Za-z0-9][A-Za-z0-9.-]*(:\d{1,5})?(\/[A-Za-z0-9_.~-]+)+\/?$/
 const SSH_REPOSITORY = /^git@[A-Za-z0-9][A-Za-z0-9.-]*:[A-Za-z0-9_~][A-Za-z0-9_.~-]*(\/[A-Za-z0-9_.~-]+)*$/
@@ -129,20 +152,33 @@ export function repositoryIdentity(url: string): string {
 export const branch: Rule = (value) => {
   const text = value.trim()
   if (!text) return ''
-  const valid = /^[A-Za-z0-9_][A-Za-z0-9_./-]{0,99}$/.test(text)
-    && !text.includes('..') && !text.includes('//') && !text.endsWith('/') && !text.endsWith('.') && !text.endsWith('.lock')
+  const valid =
+    /^[A-Za-z0-9_][A-Za-z0-9_./-]{0,99}$/.test(text) &&
+    !text.includes('..') &&
+    !text.includes('//') &&
+    !text.endsWith('/') &&
+    !text.endsWith('.') &&
+    !text.endsWith('.lock')
   return valid ? '' : 'Enter a valid branch name, such as main or release/1.0.'
 }
 
 export function normalizeSubfolder(value: string): string {
-  return value.trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '')
+  return value
+    .trim()
+    .replace(/\\/g, '/')
+    .replace(/^\/+|\/+$/g, '')
 }
 
 export const subfolder: Rule = (value) => {
   const text = normalizeSubfolder(value)
   if (!text) return ''
   if (text.length > 200) return 'Working folder can be at most 200 characters.'
-  const valid = text.split('/').every((part) => /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,59}$/.test(part) && !part.endsWith('.') && !RESERVED.test(part.split('.')[0]))
+  const valid = text
+    .split('/')
+    .every(
+      (part) =>
+        /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,59}$/.test(part) && !part.endsWith('.') && !RESERVED.test(part.split('.')[0]),
+    )
   return valid ? '' : 'Enter a folder inside the repository, such as src/web.'
 }
 
@@ -179,7 +215,8 @@ function compare(a: number[], b: number[]): number {
 
 function provides(range: VersionRange, version: string, rule: string): boolean {
   const wanted = parts(version)
-  if (range.majors) return rule === 'Minimum' ? wanted[0] <= Math.max(...range.majors) : range.majors.includes(wanted[0])
+  if (range.majors)
+    return rule === 'Minimum' ? wanted[0] <= Math.max(...range.majors) : range.majors.includes(wanted[0])
   const newest = parts(range.newest)
   const tooNew = range.newest.includes('.') ? compare(newest, wanted) < 0 : wanted[0] > newest[0]
   if (tooNew) return false
@@ -187,17 +224,23 @@ function provides(range: VersionRange, version: string, rule: string): boolean {
   return rule === 'Minimum' || compare(wanted, oldest) >= 0 || compare(oldest, wanted) === 0
 }
 
-export const version = (software: string, range: VersionRange | null | undefined, rule: string): Rule => (value) => {
-  const text = value.trim()
-  if (!text) return 'Enter a version.'
-  if (!/^\d{1,4}(\.\d{1,6}){0,3}$/.test(text) && !/^\d{1,4}(\.\d{1,6}){0,2}\.x$/.test(text)) {
-    return 'Enter a version such as 20.x or 8.0. A wildcard x can only be the last part.'
+export const version =
+  (software: string, range: VersionRange | null | undefined, rule: string): Rule =>
+  (value) => {
+    const text = value.trim()
+    if (!text) return 'Enter a version.'
+    if (!/^\d{1,4}(\.\d{1,6}){0,3}$/.test(text) && !/^\d{1,4}(\.\d{1,6}){0,2}\.x$/.test(text)) {
+      return 'Enter a version such as 20.x or 8.0. A wildcard x can only be the last part.'
+    }
+    if (range && !provides(range, text, rule))
+      return `${software} is available in ${range.description}. Choose a version in that range.`
+    return ''
   }
-  if (range && !provides(range, text, rule)) return `${software} is available in ${range.description}. Choose a version in that range.`
-  return ''
-}
 
-export interface EnvEntry { name: string; value: string }
+export interface EnvEntry {
+  name: string
+  value: string
+}
 
 /** Reads NAME=value lines, skipping blanks and comments. */
 export function parseEnvFile(text: string): { entries: EnvEntry[]; error: string } {

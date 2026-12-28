@@ -9,33 +9,33 @@ namespace DeveloperOnboarding.Api.Services;
 
 public class RequirementService
 {
-    private readonly IRepository<SoftwareRequirement> _requirements;
+    private readonly IRepository<ProjectRequirement> _requirements;
     private readonly IRepository<OnboardingTask> _tasks;
-    private readonly IRepository<AIPlan> _plans;
-    private readonly ProjectService _projects;
+    private readonly IRepository<SetupPlan> _plans;
+    private readonly ProjectAccess _access;
     private readonly ProjectChangeService _changes;
 
     public RequirementService(
-        IRepository<SoftwareRequirement> requirements,
+        IRepository<ProjectRequirement> requirements,
         IRepository<OnboardingTask> tasks,
-        IRepository<AIPlan> plans,
-        ProjectService projects,
+        IRepository<SetupPlan> plans,
+        ProjectAccess access,
         ProjectChangeService changes)
     {
         _requirements = requirements;
         _tasks = tasks;
         _plans = plans;
-        _projects = projects;
+        _access = access;
         _changes = changes;
     }
 
-    public static RequirementDto ToDto(SoftwareRequirement item) =>
+    public static RequirementDto ToDto(ProjectRequirement item) =>
         new(item.RequirementId, item.ProjectId, item.Category, item.SoftwareKey, item.SoftwareName,
             item.RequiredVersion, item.VersionRule, item.ApprovedSource, item.Revision);
 
     public async Task<List<RequirementDto>> GetAsync(int projectId)
     {
-        await _projects.RequireAccessAsync(projectId);
+        await _access.RequireAsync(projectId);
         var requirements = await _requirements.Query()
             .Where(item => item.ProjectId == projectId)
             .OrderBy(item => item.SoftwareName)
@@ -45,8 +45,8 @@ public class RequirementService
 
     public async Task<RequirementDto> AddAsync(int projectId, SaveRequirementRequest request)
     {
-        await _projects.RequireAccessAsync(projectId);
-        var requirement = new SoftwareRequirement { ProjectId = projectId };
+        await _access.RequireAsync(projectId);
+        var requirement = new ProjectRequirement { ProjectId = projectId };
         Apply(requirement, request);
         await EnsureUniqueAsync(requirement);
         _requirements.Add(requirement);
@@ -82,10 +82,10 @@ public class RequirementService
         return await WithWarningsAsync(requirement);
     }
 
-    private async Task UpdatePlansAsync(SoftwareRequirement requirement, string previousKey, bool keyChanged)
+    private async Task UpdatePlansAsync(ProjectRequirement requirement, string previousKey, bool keyChanged)
     {
         var plans = await _plans.Query()
-            .Where(item => item.ProjectId == requirement.ProjectId && item.Status == AIPlan.Active)
+            .Where(item => item.ProjectId == requirement.ProjectId && item.Status == SetupPlan.Active)
             .Include(item => item.Tasks)
             .Include(item => item.Scan).ThenInclude(item => item.InstalledSoftware)
             .AsSplitQuery()
@@ -103,7 +103,7 @@ public class RequirementService
 
             if (keyChanged)
             {
-                if (task is not null && IsWaiting(task))
+                if (task is not null && task.IsWaiting())
                 {
                     task.Skip("The requirement was replaced.");
                 }
@@ -112,7 +112,7 @@ public class RequirementService
                 continue;
             }
 
-            if (task is null || !IsWaiting(task))
+            if (task is null || !task.IsWaiting())
             {
                 // No open task covers this tool, so a new plan is needed unless the computer already meets it.
                 if (satisfiedBy is null)
@@ -134,18 +134,13 @@ public class RequirementService
             task.ParametersHash = PlanBuilder.HashParameters(task);
             if (satisfiedBy is not null)
             {
-                task.Status = TaskStates.Completed;
-                task.CompletedAt = DateTime.UtcNow;
-                task.StatusNote = $"Already met: {requirement.SoftwareName} {satisfiedBy} is installed.";
+                task.Finish(TaskStates.Completed, $"Already met: {requirement.SoftwareName} {satisfiedBy} is installed.");
                 continue;
             }
 
-            task.Status = TaskStates.AwaitingApproval;
-            task.StatusNote = "The requirement changed. Review and approve this task again.";
+            task.AwaitApproval("The requirement changed. Review and approve this task again.");
         }
     }
-
-    private static bool IsWaiting(OnboardingTask task) => task.Status is TaskStates.AwaitingApproval or TaskStates.Approved;
 
     public async Task DeleteAsync(int requirementId)
     {
@@ -162,20 +157,20 @@ public class RequirementService
         await _changes.RefreshProgressAsync(requirement.ProjectId);
     }
 
-    private async Task<RequirementDto> WithWarningsAsync(SoftwareRequirement requirement)
+    private async Task<RequirementDto> WithWarningsAsync(ProjectRequirement requirement)
     {
-        var warnings = requirement.Category == SoftwareRequirement.SoftwareCategory
+        var warnings = requirement.Category == ProjectRequirement.SoftwareCategory
             ? (await _changes.ProjectConflictsAsync(requirement.ProjectId))
                 .Where(text => text.StartsWith($"{requirement.SoftwareName} conflict", StringComparison.Ordinal)).ToList()
             : new List<string>();
         return ToDto(requirement) with { Warnings = warnings };
     }
 
-    private async Task<SoftwareRequirement> FindAsync(int requirementId) =>
+    private async Task<ProjectRequirement> FindAsync(int requirementId) =>
         await _requirements.Query().FirstOrDefaultAsync(item => item.RequirementId == requirementId && !item.Project.IsArchived)
         ?? throw AppException.NotFound("Requirement was not found.");
 
-    private async Task EnsureUniqueAsync(SoftwareRequirement requirement)
+    private async Task EnsureUniqueAsync(ProjectRequirement requirement)
     {
         if (await _requirements.Query().AnyAsync(item => item.ProjectId == requirement.ProjectId
             && item.SoftwareKey == requirement.SoftwareKey && item.RequirementId != requirement.RequirementId))
@@ -184,10 +179,10 @@ public class RequirementService
         }
     }
 
-    private static void Apply(SoftwareRequirement requirement, SaveRequirementRequest request)
+    private static void Apply(ProjectRequirement requirement, SaveRequirementRequest request)
     {
-        var category = string.IsNullOrWhiteSpace(request.Category) ? SoftwareRequirement.SoftwareCategory : request.Category;
-        if (category == SoftwareRequirement.SettingCategory)
+        var category = string.IsNullOrWhiteSpace(request.Category) ? ProjectRequirement.SoftwareCategory : request.Category;
+        if (category == ProjectRequirement.SettingCategory)
         {
             var setting = SoftwareCatalog.FindSetting(request.SoftwareKey)
                 ?? throw AppException.Invalid("softwareKey", "Setting is not on the approved list.");
@@ -200,7 +195,7 @@ public class RequirementService
             return;
         }
 
-        if (category != SoftwareRequirement.SoftwareCategory)
+        if (category != ProjectRequirement.SoftwareCategory)
         {
             throw AppException.Invalid("category", "Category must be Software or Setting.");
         }

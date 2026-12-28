@@ -116,7 +116,7 @@ public static class DbSeeder
             Name = "Payments API",
             Description = "Sample onboarding project",
             Instructions = "Use Node.js 20.x, .NET SDK 8.0, and Git. Clone the repository and restore dependencies.",
-            SoftwareRequirements =
+            Requirements =
             {
                 Requirement(SoftwareCatalog.NodeJs, "20.x", VersionRules.Exact),
                 Requirement(SoftwareCatalog.DotNetSdk, "8.0", VersionRules.Minimum),
@@ -147,10 +147,10 @@ public static class DbSeeder
         await db.SaveChangesAsync();
     }
 
-    private static SoftwareRequirement Requirement(string key, string version, string rule)
+    private static ProjectRequirement Requirement(string key, string version, string rule)
     {
         var software = SoftwareCatalog.FindSoftware(key)!;
-        return new SoftwareRequirement
+        return new ProjectRequirement
         {
             SoftwareKey = software.Key,
             SoftwareName = software.Name,

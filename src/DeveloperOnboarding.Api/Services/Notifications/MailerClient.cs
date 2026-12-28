@@ -1,7 +1,5 @@
-using System.Diagnostics;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
-using System.Security.Cryptography;
 using System.Text.Json;
 using DeveloperOnboarding.Api.Entities;
 using Microsoft.Extensions.Options;
@@ -18,33 +16,35 @@ public interface IEmailSender
     Task<DeliveryResult> SendAsync(EmailNotification email, CancellationToken cancellationToken);
 }
 
-/// <summary>Hands emails to the Nodemailer service. In Development it starts that service itself.</summary>
-public sealed class MailerClient : IEmailSender, IDisposable
+/// <summary>Hands emails to the Nodemailer service, using a local one in Development when none is configured.</summary>
+public sealed class MailerClient : IEmailSender
 {
+    private const int MinTokenLength = 32;
+
     private readonly IHttpClientFactory _clients;
     private readonly EmailOptions _options;
     private readonly IHostEnvironment _environment;
+    private readonly LocalMailer _localMailer;
     private readonly ILogger<MailerClient> _logger;
-    private readonly SemaphoreSlim _startLock = new(1, 1);
-    private Process? _process;
-    private Uri? _localUrl;
-    private string _localToken = string.Empty;
-    private DateTime _nextStart = DateTime.MinValue;
     private bool _warned;
 
-    public MailerClient(IHttpClientFactory clients, IOptions<EmailOptions> options, IHostEnvironment environment, ILogger<MailerClient> logger)
+    public MailerClient(IHttpClientFactory clients, IOptions<EmailOptions> options, IHostEnvironment environment, LocalMailer localMailer,
+        ILogger<MailerClient> logger)
     {
         _clients = clients;
         _options = options.Value;
         _environment = environment;
+        _localMailer = localMailer;
         _logger = logger;
     }
 
+    private bool IsConfigured => _options.MailerUrl.Length > 0;
+
     public async Task<bool> IsAvailableAsync(CancellationToken cancellationToken)
     {
-        if (_options.MailerUrl.Length > 0)
+        if (IsConfigured)
         {
-            if (_options.MailerToken.Length >= 32 && Uri.TryCreate(_options.MailerUrl, UriKind.Absolute, out var url)
+            if (_options.MailerToken.Length >= MinTokenLength && Uri.TryCreate(_options.MailerUrl, UriKind.Absolute, out var url)
                 && url.Scheme is "http" or "https")
             {
                 return true;
@@ -60,124 +60,43 @@ public sealed class MailerClient : IEmailSender, IDisposable
             return false;
         }
 
-        await _startLock.WaitAsync(cancellationToken);
-        try
-        {
-            if (_process is { HasExited: false } && _localUrl is not null)
-            {
-                return true;
-            }
-
-            if (DateTime.UtcNow < _nextStart)
-            {
-                return false;
-            }
-
-            _nextStart = DateTime.UtcNow.AddSeconds(30);
-            return await StartLocalAsync(cancellationToken);
-        }
-        finally
-        {
-            _startLock.Release();
-        }
-    }
-
-    private async Task<bool> StartLocalAsync(CancellationToken cancellationToken)
-    {
-        StopLocal();
-        var folder = Path.GetFullPath(Path.Combine(_environment.ContentRootPath, "..", "..", "mailer"));
-        if (!File.Exists(Path.Combine(folder, "server.mjs")) || !Directory.Exists(Path.Combine(folder, "node_modules", "nodemailer")))
-        {
-            WarnOnce("The Nodemailer service is not installed. Run \"npm install\" in the mailer folder. Emails stay queued.");
-            return false;
-        }
-
-        _localToken = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
-        var start = new ProcessStartInfo("node")
-        {
-            WorkingDirectory = folder,
-            RedirectStandardInput = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true
-        };
-        start.ArgumentList.Add("server.mjs");
-        start.Environment["MAILER_TOKEN"] = _localToken;
-        start.Environment["MAILER_HOST"] = "127.0.0.1";
-        start.Environment["MAILER_PORT"] = "0";
-        start.Environment["MAILER_PARENT"] = "true";
-        // Preview is only a fallback: SMTP settings in mailer/.env still take precedence.
-        start.Environment["MAILER_PREVIEW"] = "true";
-
-        var ready = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var process = new Process { StartInfo = start, EnableRaisingEvents = true };
-        process.OutputDataReceived += (_, line) =>
-        {
-            if (line.Data is null)
-            {
-                return;
-            }
-
-            var parts = line.Data.Split(' ');
-            if (parts is ["MAILER_READY", var port, var mode] && int.TryParse(port, out var number))
-            {
-                _logger.LogInformation("Nodemailer service started in {Mode} mode", mode);
-                ready.TrySetResult(number);
-            }
-            else
-            {
-                _logger.LogInformation("Mailer: {Line}", line.Data);
-            }
-        };
-        process.ErrorDataReceived += (_, line) =>
-        {
-            if (line.Data is { Length: > 0 } && line.Data.StartsWith("Error", StringComparison.Ordinal))
-            {
-                _logger.LogWarning("Mailer: {Line}", line.Data);
-            }
-        };
-        process.Exited += (_, _) => ready.TrySetCanceled();
-
-        try
-        {
-            process.Start();
-        }
-        catch (System.ComponentModel.Win32Exception)
-        {
-            process.Dispose();
-            WarnOnce("Node.js was not found, so the Nodemailer service cannot start. Emails stay queued.");
-            return false;
-        }
-
-        _process = process;
-        process.BeginOutputReadLine();
-        process.BeginErrorReadLine();
-        try
-        {
-            var port = await ready.Task.WaitAsync(TimeSpan.FromSeconds(15), cancellationToken);
-            _localUrl = new Uri($"http://127.0.0.1:{port}/");
-            return true;
-        }
-        catch (Exception exception) when (exception is TimeoutException || (exception is TaskCanceledException && !cancellationToken.IsCancellationRequested))
-        {
-            _logger.LogWarning("The Nodemailer service did not start. Emails stay queued.");
-            StopLocal();
-            return false;
-        }
+        return await _localMailer.EnsureRunningAsync(cancellationToken);
     }
 
     public async Task<DeliveryResult> SendAsync(EmailNotification email, CancellationToken cancellationToken)
     {
-        var configured = _options.MailerUrl.Length > 0;
-        var baseUrl = configured ? new Uri(_options.MailerUrl.TrimEnd('/') + "/") : _localUrl;
-        if (baseUrl is null)
+        var endpoint = IsConfigured
+            ? new MailerEndpoint(new Uri(_options.MailerUrl.TrimEnd('/') + "/"), _options.MailerToken)
+            : _localMailer.Endpoint;
+        if (endpoint is null)
         {
             return new DeliveryResult(false, Error: "The mailer is not running.");
         }
 
+        using var request = CreateRequest(endpoint, email);
+        try
+        {
+            using var response = await _clients.CreateClient(nameof(MailerClient)).SendAsync(request, cancellationToken);
+            var reply = await ReadReplyAsync(response, cancellationToken);
+            if (response.IsSuccessStatusCode)
+            {
+                return new DeliveryResult(true, reply?.Mode == "preview");
+            }
+
+            return new DeliveryResult(false, Retryable: reply?.Retryable ?? true,
+                Error: reply?.Message ?? $"The mailer answered {(int)response.StatusCode}.");
+        }
+        catch (Exception exception) when (exception is HttpRequestException
+            || (exception is TaskCanceledException && !cancellationToken.IsCancellationRequested))
+        {
+            return new DeliveryResult(false, Error: "The mailer could not be reached.");
+        }
+    }
+
+    private static HttpRequestMessage CreateRequest(MailerEndpoint endpoint, EmailNotification email)
+    {
         var content = JsonSerializer.Deserialize<EmailContent>(email.Content, NotificationService.Json)!;
-        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(baseUrl, "send"))
+        var request = new HttpRequestMessage(HttpMethod.Post, new Uri(endpoint.Url, "send"))
         {
             Content = JsonContent.Create(new
             {
@@ -193,31 +112,20 @@ public sealed class MailerClient : IEmailSender, IDisposable
                 content.Footer
             }, options: NotificationService.Json)
         };
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", configured ? _options.MailerToken : _localToken);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", endpoint.Token);
+        return request;
+    }
 
+    private async Task<MailerReply?> ReadReplyAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    {
         try
         {
-            using var response = await _clients.CreateClient(nameof(MailerClient)).SendAsync(request, cancellationToken);
-            MailerReply? reply = null;
-            try
-            {
-                reply = await response.Content.ReadFromJsonAsync<MailerReply>(NotificationService.Json, cancellationToken);
-            }
-            catch (JsonException)
-            {
-            }
-
-            if (response.IsSuccessStatusCode)
-            {
-                return new DeliveryResult(true, reply?.Mode == "preview");
-            }
-
-            return new DeliveryResult(false, Retryable: reply?.Retryable ?? true,
-                Error: reply?.Message ?? $"The mailer answered {(int)response.StatusCode}.");
+            return await response.Content.ReadFromJsonAsync<MailerReply>(NotificationService.Json, cancellationToken);
         }
-        catch (Exception exception) when (exception is HttpRequestException || (exception is TaskCanceledException && !cancellationToken.IsCancellationRequested))
+        catch (JsonException exception)
         {
-            return new DeliveryResult(false, Error: "The mailer could not be reached.");
+            _logger.LogDebug(exception, "The mailer reply was not JSON");
+            return null;
         }
     }
 
@@ -229,35 +137,6 @@ public sealed class MailerClient : IEmailSender, IDisposable
             _logger.LogWarning("{Message}", message);
         }
     }
-
-    private void StopLocal()
-    {
-        _localUrl = null;
-        if (_process is null)
-        {
-            return;
-        }
-
-        try
-        {
-            if (!_process.HasExited)
-            {
-                _process.StandardInput.Close();
-                if (!_process.WaitForExit(3000))
-                {
-                    _process.Kill(true);
-                }
-            }
-        }
-        catch (Exception exception) when (exception is InvalidOperationException or IOException or System.ComponentModel.Win32Exception)
-        {
-        }
-
-        _process.Dispose();
-        _process = null;
-    }
-
-    public void Dispose() => StopLocal();
 
     private record MailerReply(string? Mode, string? Message, bool? Retryable);
 }

@@ -1,7 +1,8 @@
 import { createContext, useContext, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Navigate, useLocation } from 'react-router-dom'
-import { TOKEN_KEY, clearEndedSession, fetchCurrentUser, getSession, getToken, homePath, landingPath, login as loginRequest, logout as logoutRequest, registerDeveloper, saveSession } from './api'
+import { fetchCurrentUser, login as loginRequest, logout as logoutRequest, registerDeveloper } from './api'
+import { TOKEN_KEY, clearEndedSession, getSession, getToken, homePath, landingPath, saveSession } from './session'
 import type { RegisterPayload, Role, Session } from './types'
 
 interface AuthContextValue {
@@ -66,35 +67,38 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('storage', follow)
   }, [])
 
-  const value = useMemo<AuthContextValue>(() => ({
-    session,
-    ready,
-    signedOut,
-    async login(email, password) {
-      const nextSession = await loginRequest(email, password)
-      setSignedOut(false)
-      setSession(nextSession)
-      return nextSession
-    },
-    async register(payload) {
-      const nextSession = await registerDeveloper(payload)
-      setSignedOut(false)
-      setSession(nextSession)
-      return nextSession
-    },
-    async logout() {
-      try {
-        await logoutRequest()
-      } finally {
-        setSignedOut(true)
-        setSession(null)
-      }
-    },
-    replaceSession(nextSession) {
-      saveSession(nextSession)
-      setSession(nextSession)
-    },
-  }), [session, ready, signedOut])
+  const value = useMemo<AuthContextValue>(
+    () => ({
+      session,
+      ready,
+      signedOut,
+      async login(email, password) {
+        const nextSession = await loginRequest(email, password)
+        setSignedOut(false)
+        setSession(nextSession)
+        return nextSession
+      },
+      async register(payload) {
+        const nextSession = await registerDeveloper(payload)
+        setSignedOut(false)
+        setSession(nextSession)
+        return nextSession
+      },
+      async logout() {
+        try {
+          await logoutRequest()
+        } finally {
+          setSignedOut(true)
+          setSession(null)
+        }
+      },
+      replaceSession(nextSession) {
+        saveSession(nextSession)
+        setSession(nextSession)
+      },
+    }),
+    [session, ready, signedOut],
+  )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }

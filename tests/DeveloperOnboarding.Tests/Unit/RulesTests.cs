@@ -100,7 +100,7 @@ public class RulesTests
         var required = software == SoftwareCatalog.Python ? "3.12" : "20.x";
         var project = new Project
         {
-            SoftwareRequirements = { new SoftwareRequirement { SoftwareKey = software, RequiredVersion = required, VersionRule = VersionRules.Exact } }
+            Requirements = { new ProjectRequirement { SoftwareKey = software, RequiredVersion = required, VersionRule = VersionRules.Exact } }
         };
 
         var task = PlanBuilder.BuildTasks(scan, project)[0];

@@ -8,7 +8,8 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace DeveloperOnboarding.Tests.Integration;
 
-public partial class OnboardingWorkflowTests
+[Collection(ApiCollection.Name)]
+public class EnvironmentVariableTests(ApiFactory factory) : IntegrationTest(factory)
 {
     [Fact]
     public async Task Environment_variables_reach_the_agent_after_approval()

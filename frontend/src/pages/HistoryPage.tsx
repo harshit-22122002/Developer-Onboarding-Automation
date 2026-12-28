@@ -1,9 +1,18 @@
 import { useState } from 'react'
 import { useSession } from '../auth'
 import type { ActivityItem } from '../types'
-import { Activity, Messages, Page, Panel, Pills, useApi } from '../ui'
+import { Activity } from '../onboarding'
+import { Messages, Page, Panel, Pills } from '../ui'
+import { useApi } from '../hooks'
 
-const TYPES: [string, string][] = [['', 'All'], ['Approval', 'Approvals'], ['Execution', 'Executions'], ['Plan', 'Plans'], ['Scan', 'Scans'], ['Device', 'Devices']]
+const TYPES: [string, string][] = [
+  ['', 'All'],
+  ['Approval', 'Approvals'],
+  ['Execution', 'Executions'],
+  ['Plan', 'Plans'],
+  ['Scan', 'Scans'],
+  ['Device', 'Devices'],
+]
 
 export default function HistoryPage() {
   const history = useApi<ActivityItem[]>('/api/history')

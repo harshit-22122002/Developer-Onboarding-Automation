@@ -12,15 +12,15 @@ namespace DeveloperOnboarding.Api.Services;
 public class OnboardingProgressService
 {
     private readonly IRepository<Developer> _developers;
-    private readonly IRepository<AIPlan> _plans;
+    private readonly IRepository<SetupPlan> _plans;
 
     private readonly NotificationService _notifications;
 
-    public OnboardingProgressService(IRepository<Developer> developers, IRepository<AIPlan> plans, NotificationService notifications)
+    public OnboardingProgressService(IRepository<Developer> developers, IRepository<SetupPlan> plans, NotificationService notifications)
     {
-        _notifications = notifications;
         _developers = developers;
         _plans = plans;
+        _notifications = notifications;
     }
 
     public async Task RefreshAsync(int developerId)
@@ -36,7 +36,7 @@ public class OnboardingProgressService
 
         var plans = await _plans.Query()
             .Include(item => item.Tasks)
-            .Where(item => item.DeveloperId == developerId && item.Status == AIPlan.Active)
+            .Where(item => item.DeveloperId == developerId && item.Status == SetupPlan.Active)
             .ToListAsync();
         var projects = developer.DeveloperProjects.Where(item => !item.Project.IsArchived).Select(item => item.ProjectId).ToList();
 

@@ -226,14 +226,7 @@ export interface EnvironmentAnalysis {
 }
 
 export type TaskStatus =
-  | 'Pending'
-  | 'AwaitingApproval'
-  | 'Approved'
-  | 'Rejected'
-  | 'Running'
-  | 'Completed'
-  | 'Failed'
-  | 'Skipped'
+  'Pending' | 'AwaitingApproval' | 'Approved' | 'Rejected' | 'Running' | 'Completed' | 'Failed' | 'Skipped'
 
 export interface Task {
   taskId: number

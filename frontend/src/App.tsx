@@ -24,7 +24,10 @@ import './App.css'
 
 type RouteEntry = [path: string, component: ComponentType]
 
-const PUBLIC_ROUTES: RouteEntry[] = [['/', LoginPage], ['/register', RegisterPage]]
+const PUBLIC_ROUTES: RouteEntry[] = [
+  ['/', LoginPage],
+  ['/register', RegisterPage],
+]
 
 const ROLE_ROUTES: Record<Role, RouteEntry[]> = {
   Admin: [
@@ -56,11 +59,28 @@ export default function App() {
   return (
     <Routes>
       {PUBLIC_ROUTES.map(([path, PublicPage]) => (
-        <Route key={path} path={path} element={<RedirectIfAuthenticated><PublicPage /></RedirectIfAuthenticated>} />
+        <Route
+          key={path}
+          path={path}
+          element={
+            <RedirectIfAuthenticated>
+              <PublicPage />
+            </RedirectIfAuthenticated>
+          }
+        />
       ))}
       {(Object.keys(ROLE_ROUTES) as Role[]).map((role) => (
-        <Route key={role} element={<RequireAuth role={role}><Layout /></RequireAuth>}>
-          {ROLE_ROUTES[role].map(([path, RolePage]) => <Route key={path} path={path} element={<RolePage />} />)}
+        <Route
+          key={role}
+          element={
+            <RequireAuth role={role}>
+              <Layout />
+            </RequireAuth>
+          }
+        >
+          {ROLE_ROUTES[role].map(([path, RolePage]) => (
+            <Route key={path} path={path} element={<RolePage />} />
+          ))}
         </Route>
       ))}
       <Route path="*" element={<NotFoundPage />} />

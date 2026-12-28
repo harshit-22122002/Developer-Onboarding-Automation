@@ -57,7 +57,7 @@ public class Developer
     public User User { get; set; } = null!;
     public ICollection<DeveloperProject> DeveloperProjects { get; set; } = new List<DeveloperProject>();
     public ICollection<Device> Devices { get; set; } = new List<Device>();
-    public ICollection<AIPlan> AIPlans { get; set; } = new List<AIPlan>();
+    public ICollection<SetupPlan> SetupPlans { get; set; } = new List<SetupPlan>();
 }
 
 public class Project
@@ -76,9 +76,11 @@ public class Project
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public ICollection<DeveloperProject> DeveloperProjects { get; set; } = new List<DeveloperProject>();
     public ICollection<Repository> Repositories { get; set; } = new List<Repository>();
-    public ICollection<SoftwareRequirement> SoftwareRequirements { get; set; } = new List<SoftwareRequirement>();
+    public ICollection<ProjectRequirement> Requirements { get; set; } = new List<ProjectRequirement>();
     public ICollection<EnvironmentVariable> EnvironmentVariables { get; set; } = new List<EnvironmentVariable>();
-    public ICollection<AIPlan> AIPlans { get; set; } = new List<AIPlan>();
+    public ICollection<SetupPlan> SetupPlans { get; set; } = new List<SetupPlan>();
+
+    public string GetWorkspaceFolder() => string.IsNullOrEmpty(FolderName) ? InputRules.ToFolderName(Name) : FolderName;
 }
 
 public class DeveloperProject
@@ -106,7 +108,7 @@ public class Repository
 }
 
 /// <summary>A project requirement: either software from the catalog or an allowlisted environment setting.</summary>
-public class SoftwareRequirement
+public class ProjectRequirement
 {
     public const string SoftwareCategory = "Software";
     public const string SettingCategory = "Setting";
@@ -181,7 +183,7 @@ public class EnvironmentScan
     public int DeviceId { get; set; }
     public DateTime ScannedAt { get; set; } = DateTime.UtcNow;
     public string MachineName { get; set; } = string.Empty;
-    public string OsInfo { get; set; } = string.Empty;
+    public string OperatingSystem { get; set; } = string.Empty;
     public Device Device { get; set; } = null!;
     public ICollection<InstalledSoftware> InstalledSoftware { get; set; } = new List<InstalledSoftware>();
 }
@@ -197,7 +199,7 @@ public class InstalledSoftware
     public EnvironmentScan Scan { get; set; } = null!;
 }
 
-public class AIPlan
+public class SetupPlan
 {
     public const string Active = "Active";
     public const string Superseded = "Superseded";
@@ -219,7 +221,7 @@ public class AIPlan
     public ICollection<OnboardingTask> Tasks { get; set; } = new List<OnboardingTask>();
 }
 
-public class OnboardingTask
+public partial class OnboardingTask
 {
     public int TaskId { get; set; }
     public int PlanId { get; set; }
@@ -260,25 +262,15 @@ public class OnboardingTask
 
     public DateTime? StartedAt { get; set; }
     public DateTime? CompletedAt { get; set; }
-    public AIPlan Plan { get; set; } = null!;
+    public SetupPlan Plan { get; set; } = null!;
     public ICollection<TaskApproval> Approvals { get; set; } = new List<TaskApproval>();
     public ICollection<TaskExecutionLog> ExecutionLogs { get; set; } = new List<TaskExecutionLog>();
-
-    public void Skip(string note)
-    {
-        Status = TaskStates.Skipped;
-        StatusNote = note.Length > 400 ? note[..400] : note;
-    }
-
-    public IEnumerable<int> Dependencies() => string.IsNullOrEmpty(DependsOn)
-        ? Enumerable.Empty<int>()
-        : DependsOn.Split(',').Select(int.Parse);
 }
 
 public class TaskApproval
 {
-    public const string Approve = "Approved";
-    public const string Reject = "Rejected";
+    public const string Approved = "Approved";
+    public const string Rejected = "Rejected";
 
     public int ApprovalId { get; set; }
     public int TaskId { get; set; }
@@ -328,4 +320,12 @@ public class EmailNotification
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime NextAttemptAt { get; set; } = DateTime.UtcNow;
     public DateTime? SentAt { get; set; }
+
+    public void Requeue()
+    {
+        Status = Pending;
+        Attempts = 0;
+        LastError = null;
+        NextAttemptAt = DateTime.UtcNow;
+    }
 }

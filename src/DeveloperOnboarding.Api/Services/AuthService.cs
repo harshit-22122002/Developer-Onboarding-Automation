@@ -30,12 +30,12 @@ public class AuthService
         NotificationService notifications,
         ILogger<AuthService> logger)
     {
-        _notifications = notifications;
         _users = users;
         _developerService = developerService;
         _jwtTokenService = jwtTokenService;
         _registration = registration;
         _policy = policy.Value;
+        _notifications = notifications;
         _logger = logger;
     }
 
@@ -101,7 +101,7 @@ public class AuthService
     public async Task<AuthResponse> RegisterDeveloperAsync(RegisterRequest request)
     {
         _registration.Ensure(request.Email);
-        var created = await _developerService.CreateAccountAsync(request.Email, request.Password, request.FullName, employeeCode: null);
+        var created = await _developerService.RegisterAsync(request);
         return ToAuthResponse((await FindUserAsync(item => item.UserId == created.UserId))!);
     }
 

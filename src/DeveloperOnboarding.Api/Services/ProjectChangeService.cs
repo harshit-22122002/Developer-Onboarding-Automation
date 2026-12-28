@@ -9,26 +9,26 @@ namespace DeveloperOnboarding.Api.Services;
 /// <summary>Keeps setup plans in step with project edits and finds conflicting requirements across projects.</summary>
 public class ProjectChangeService
 {
-    private readonly IRepository<AIPlan> _plans;
+    private readonly IRepository<SetupPlan> _plans;
     private readonly IRepository<DeveloperProject> _assignments;
-    private readonly IRepository<SoftwareRequirement> _requirements;
+    private readonly IRepository<ProjectRequirement> _requirements;
     private readonly OnboardingProgressService _progress;
     private readonly NotificationService _notifications;
 
-    public ProjectChangeService(IRepository<AIPlan> plans, IRepository<DeveloperProject> assignments,
-        IRepository<SoftwareRequirement> requirements, OnboardingProgressService progress, NotificationService notifications)
+    public ProjectChangeService(IRepository<SetupPlan> plans, IRepository<DeveloperProject> assignments,
+        IRepository<ProjectRequirement> requirements, OnboardingProgressService progress, NotificationService notifications)
     {
-        _notifications = notifications;
         _plans = plans;
         _assignments = assignments;
         _requirements = requirements;
         _progress = progress;
+        _notifications = notifications;
     }
 
     /// <summary>Marks the project's active plans as out of date. Saved with the caller's change.</summary>
     public async Task MarkOutdatedAsync(int projectId, string reason)
     {
-        var plans = await _plans.Query().Where(item => item.ProjectId == projectId && item.Status == AIPlan.Active).ToListAsync();
+        var plans = await _plans.Query().Where(item => item.ProjectId == projectId && item.Status == SetupPlan.Active).ToListAsync();
         foreach (var plan in plans)
         {
             await MarkOutdatedAsync(plan, reason);
@@ -36,7 +36,7 @@ public class ProjectChangeService
     }
 
     /// <summary>Tells the developer only when a current plan first becomes outdated.</summary>
-    public async Task MarkOutdatedAsync(AIPlan plan, string reason)
+    public async Task MarkOutdatedAsync(SetupPlan plan, string reason)
     {
         var first = plan.OutdatedReason is null;
         plan.OutdatedReason = reason.Length > 300 ? reason[..300] : reason;
@@ -74,7 +74,7 @@ public class ProjectChangeService
         }
 
         var requirements = await _requirements.Query()
-            .Where(item => projectIds.Contains(item.ProjectId) && item.Category == SoftwareRequirement.SoftwareCategory)
+            .Where(item => projectIds.Contains(item.ProjectId) && item.Category == ProjectRequirement.SoftwareCategory)
             .Select(item => new { item.ProjectId, Project = item.Project.Name, item.SoftwareKey, item.SoftwareName, item.RequiredVersion, item.VersionRule })
             .ToListAsync();
 

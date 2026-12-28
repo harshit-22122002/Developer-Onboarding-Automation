@@ -11,14 +11,14 @@ public class EnvironmentService
 {
     private readonly IRepository<EnvironmentScan> _scans;
     private readonly IRepository<Device> _devices;
-    private readonly IRepository<SoftwareRequirement> _requirements;
+    private readonly IRepository<ProjectRequirement> _requirements;
     private readonly DeviceService _deviceService;
     private readonly ILogger<EnvironmentService> _logger;
 
     public EnvironmentService(
         IRepository<EnvironmentScan> scans,
         IRepository<Device> devices,
-        IRepository<SoftwareRequirement> requirements,
+        IRepository<ProjectRequirement> requirements,
         DeviceService deviceService,
         ILogger<EnvironmentService> logger)
     {
@@ -36,14 +36,14 @@ public class EnvironmentService
             .FirstAsync(item => item.DeviceId == deviceId);
         var projectIds = device.Developer.DeveloperProjects.Select(item => item.ProjectId).ToList();
         var requirements = await _requirements.Query()
-            .Where(item => projectIds.Contains(item.ProjectId) && item.Category == SoftwareRequirement.SoftwareCategory)
+            .Where(item => projectIds.Contains(item.ProjectId) && item.Category == ProjectRequirement.SoftwareCategory)
             .ToListAsync();
 
         var scan = new EnvironmentScan
         {
             DeviceId = deviceId,
             MachineName = request.MachineName,
-            OsInfo = request.OsInfo
+            OperatingSystem = request.OsInfo
         };
 
         var seen = new HashSet<(string, string)>();
@@ -89,7 +89,7 @@ public class EnvironmentService
             .Where(item => item.DeviceId == deviceId)
             .OrderByDescending(item => item.ScannedAt)
             .Take(50)
-            .Select(item => new ScanSummaryDto(item.ScanId, item.ScannedAt, item.OsInfo, item.InstalledSoftware.Count))
+            .Select(item => new ScanSummaryDto(item.ScanId, item.ScannedAt, item.OperatingSystem, item.InstalledSoftware.Count))
             .ToListAsync();
     }
 
@@ -102,7 +102,7 @@ public class EnvironmentService
             .FirstOrDefaultAsync();
 
     /// <summary>Flags versions that do not satisfy any assigned requirement, and adds missing rows.</summary>
-    private static void MarkRequirementGaps(EnvironmentScan scan, List<SoftwareRequirement> requirements)
+    private static void MarkRequirementGaps(EnvironmentScan scan, List<ProjectRequirement> requirements)
     {
         foreach (var requirement in requirements)
         {
@@ -128,7 +128,7 @@ public class EnvironmentService
     }
 
     private static ScanDto ToDto(EnvironmentScan scan) =>
-        new(scan.ScanId, scan.DeviceId, scan.ScannedAt, scan.MachineName, scan.OsInfo,
+        new(scan.ScanId, scan.DeviceId, scan.ScannedAt, scan.MachineName, scan.OperatingSystem,
             scan.InstalledSoftware
                 .OrderBy(item => item.Name)
                 .ThenBy(item => item.Version)

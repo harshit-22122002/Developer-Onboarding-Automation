@@ -98,9 +98,13 @@ public class Worker : BackgroundService
                 _lifetime.StopApplication();
                 return;
             }
-            catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
+            catch (Exception ex) when (!stoppingToken.IsCancellationRequested && ex is BackendException or HttpRequestException or TaskCanceledException)
             {
                 _logger.LogWarning("Backend communication failed, retrying: {Message}", ex.Message);
+            }
+            catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
+            {
+                _logger.LogError(ex, "The Local Agent hit an unexpected error and will retry");
             }
             catch (OperationCanceledException)
             {

@@ -69,7 +69,10 @@ builder.Services.AddSingleton<RegistrationPolicy>();
 builder.Services.AddScoped<CurrentUser>();
 builder.Services.AddScoped<AuthService>();
 builder.Services.AddScoped<DeveloperService>();
+builder.Services.AddScoped<ProjectAccess>();
 builder.Services.AddScoped<ProjectService>();
+builder.Services.AddScoped<ProjectAssignmentService>();
+builder.Services.AddScoped<ProjectRepositoryService>();
 builder.Services.AddScoped<RequirementService>();
 var dataProtection = builder.Services.AddDataProtection().SetApplicationName("DeveloperOnboarding");
 if (builder.Configuration["DataProtection:KeysPath"] is { Length: > 0 } keysPath)
@@ -80,9 +83,14 @@ if (builder.Configuration["DataProtection:KeysPath"] is { Length: > 0 } keysPath
 builder.Services.AddScoped<EnvironmentVariableService>();
 builder.Services.AddScoped<DeviceService>();
 builder.Services.AddScoped<EnvironmentService>();
+builder.Services.AddScoped<PlanInputLoader>();
 builder.Services.AddScoped<PlanService>();
-builder.Services.AddScoped<TaskService>();
-builder.Services.AddScoped<AutomationManagementService>();
+builder.Services.AddScoped<TaskQueryService>();
+builder.Services.AddScoped<TaskApprovalService>();
+builder.Services.AddScoped<TaskAnalysisService>();
+builder.Services.AddScoped<TaskExpiryService>();
+builder.Services.AddScoped<TaskDispatchService>();
+builder.Services.AddScoped<TaskResultService>();
 builder.Services.AddScoped<OnboardingProgressService>();
 builder.Services.AddScoped<ProjectChangeService>();
 builder.Services.AddScoped<DashboardService>();
@@ -93,6 +101,8 @@ builder.Services.AddHttpClient<IGenerativeClient, GeminiClient>();
 
 builder.Services.Configure<EmailOptions>(builder.Configuration.GetSection("Email"));
 builder.Services.AddScoped<NotificationService>();
+builder.Services.AddScoped<EmailLogService>();
+builder.Services.AddSingleton<LocalMailer>();
 builder.Services.AddScoped<EmailDispatcher>();
 builder.Services.AddHttpClient(nameof(MailerClient), client => client.Timeout = TimeSpan.FromSeconds(45));
 builder.Services.AddSingleton<IEmailSender, MailerClient>();

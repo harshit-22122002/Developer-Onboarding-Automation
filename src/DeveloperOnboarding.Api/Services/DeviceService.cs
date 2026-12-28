@@ -35,13 +35,13 @@ public class DeviceService
         NotificationService notifications,
         ILogger<DeviceService> logger)
     {
-        _notifications = notifications;
         _codes = codes;
         _devices = devices;
         _tasks = tasks;
         _currentUser = currentUser;
         _policy = policy.Value;
         _progress = progress;
+        _notifications = notifications;
         _logger = logger;
     }
 
@@ -114,7 +114,14 @@ public class DeviceService
         }
 
         _devices.Add(device);
-        _notifications.DevicePaired(code.Developer, device, existing.Count > 0);
+        if (existing.Count > 0)
+        {
+            _notifications.DevicePairedAgain(code.Developer, device);
+        }
+        else
+        {
+            _notifications.DevicePaired(code.Developer, device);
+        }
         await _devices.SaveAsync();
         _logger.LogInformation("Device {DeviceId} ({Machine}) registered for developer {DeveloperId}",
             device.DeviceId, device.MachineName, device.DeveloperId);
@@ -201,7 +208,9 @@ public class DeviceService
         }
 
         await CloseAsync(device, "The computer was disconnected.");
-        await _notifications.DeviceDisconnectedAsync(device, _currentUser.IsAdmin);
+        await (_currentUser.IsAdmin
+            ? _notifications.DeviceDisconnectedByAdminAsync(device)
+            : _notifications.DeviceDisconnectedAsync(device));
         await _devices.SaveAsync();
         await _progress.RefreshAsync(device.DeveloperId);
         _logger.LogInformation("Device {DeviceId} revoked by user {UserId}", deviceId, _currentUser.UserId);

@@ -1,6 +1,5 @@
 using System.Net;
 using System.Net.Http.Json;
-using DeveloperOnboarding.Api.Controllers;
 using DeveloperOnboarding.Api.DTOs;
 using DeveloperOnboarding.Api.Entities;
 using DeveloperOnboarding.Api.Services.Notifications;
@@ -10,7 +9,8 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace DeveloperOnboarding.Tests.Integration;
 
-public partial class OnboardingWorkflowTests
+[Collection(ApiCollection.Name)]
+public class NotificationTests(ApiFactory factory) : IntegrationTest(factory)
 {
     [Fact]
     public async Task Developer_profiles_are_saved_validated_and_kept_by_partial_updates()
@@ -111,7 +111,7 @@ public partial class OnboardingWorkflowTests
         (await world.Admin.PostAsync($"/api/projects/{other.ProjectId}/developers/{plan.DeveloperId}", null)).EnsureSuccessStatusCode();
         await DatabaseAsync(async db =>
         {
-            await db.AIPlans.Where(item => item.PlanId == plan.PlanId).ExecuteUpdateAsync(update => update.SetProperty(item => item.OutdatedReason, (string?)null));
+            await db.SetupPlans.Where(item => item.PlanId == plan.PlanId).ExecuteUpdateAsync(update => update.SetProperty(item => item.OutdatedReason, (string?)null));
             await db.OnboardingTasks.Where(item => item.PlanId == plan.PlanId).ExecuteUpdateAsync(update => update.SetProperty(item => item.Status, TaskStates.Completed));
         });
         (await world.Admin.DeleteAsync($"/api/projects/{other.ProjectId}/developers/{plan.DeveloperId}")).EnsureSuccessStatusCode();

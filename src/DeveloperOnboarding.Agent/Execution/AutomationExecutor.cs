@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text;
 using DeveloperOnboarding.Agent.Scanning;
 using DeveloperOnboarding.Shared;
@@ -21,12 +22,12 @@ public class AutomationExecutor
     public AutomationExecutor(IScriptRunner scripts, IVersionDetector detector, EnvironmentScanner scanner,
         IOptions<AgentOptions> options, ILogger<AutomationExecutor> logger, IPreflight? preflight = null)
     {
-        _preflight = preflight;
         _scripts = scripts;
         _detector = detector;
         _scanner = scanner;
         _options = options.Value;
         _logger = logger;
+        _preflight = preflight;
     }
 
     public async Task<TaskResultRequest> ExecuteAsync(AgentTask task, CancellationToken cancellationToken)
@@ -55,13 +56,13 @@ public class AutomationExecutor
 
             return task.ActionType switch
             {
-                TaskActions.InstallSoftware or TaskActions.UpdateSoftware => await InstallAsync(task, run, cancellationToken),
+                TaskActions.InstallSoftware or TaskActions.UpdateSoftware => await InstallAsync(InstallInput.From(task), run, cancellationToken),
                 TaskActions.CloneRepository => await CloneAsync(task, run, cancellationToken),
                 TaskActions.InstallDependencies => await InstallDependenciesAsync(task, run, cancellationToken),
                 TaskActions.ConfigureSetting => Complete(run, await _scripts.RunAsync(AgentScript.SetSetting,
                     new Dictionary<string, string> { ["Key"] = task.SettingKey! }, cancellationToken)),
                 TaskActions.WriteEnvFile => await WriteEnvFileAsync(task, run, cancellationToken),
-                _ => await VerifyAsync(task, run, cancellationToken)
+                _ => await VerifyAsync(task.Verify!, run, cancellationToken)
             };
         }
         catch (EnvConflictException ex)
@@ -71,15 +72,22 @@ public class AutomationExecutor
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _logger.LogError(ex, "Task {TaskId} failed", task.TaskId);
-            return run.Failed(ex.Message);
+            return run.Failed(DescribeFailure(ex));
         }
     }
 
-    private async Task<TaskResultRequest> InstallAsync(AgentTask task, Run run, CancellationToken cancellationToken)
+    private static string DescribeFailure(Exception exception) => exception switch
     {
-        var software = SoftwareCatalog.FindSoftware(task.SoftwareKey)!;
-        var required = task.TargetVersion ?? string.Empty;
-        var rule = task.VersionRule!;
+        AgentTaskException => exception.Message,
+        UnauthorizedAccessException => $"Access is denied: {exception.Message}",
+        IOException => $"A file could not be used: {exception.Message}",
+        System.ComponentModel.Win32Exception => $"Windows could not run this step: {exception.Message}",
+        _ => "The Local Agent hit an unexpected error. Check the agent's log on this computer, then retry."
+    };
+
+    private async Task<TaskResultRequest> InstallAsync(InstallInput input, Run run, CancellationToken cancellationToken)
+    {
+        var (software, required, rule) = input;
 
         var before = await _detector.ProbeAsync(software, cancellationToken);
         if (before.Unknown)
@@ -87,7 +95,7 @@ public class AutomationExecutor
             return run.Failed($"Could not check whether {software.Name} is installed. Make sure it runs, then retry.");
         }
 
-        var existing = Best(before.Versions, required, rule);
+        var existing = ChooseVersion(before.Versions, required, rule);
         if (VersionRules.IsSatisfied(existing, required, rule))
         {
             run.Log($"{software.Name} {existing} already satisfies the requirement.");
@@ -100,26 +108,17 @@ public class AutomationExecutor
                 $"Uninstall {software.Name} in Windows Settings > Apps, then retry this task.", detectedVersion: existing);
         }
 
-        var parameters = new Dictionary<string, string> { ["PackageId"] = PackageId(software, required, rule) };
-        var exactVersion = rule == VersionRules.Exact
-            ? string.Join('.', required.Split('.').TakeWhile(part => int.TryParse(part, out _)))
-            : string.Empty;
-        if (exactVersion.Length > 0)
-        {
-            parameters["ExactVersion"] = exactVersion;
-        }
-
-        var process = await _scripts.RunAsync(AgentScript.InstallSoftware, parameters, cancellationToken);
+        var process = await _scripts.RunAsync(AgentScript.InstallSoftware, CreateInstallParameters(input), cancellationToken);
         run.Capture(process);
 
-        var detected = await DetectBestAsync(software, required, rule, cancellationToken);
+        var detected = ChooseVersion(await _detector.DetectAsync(software, cancellationToken), required, rule);
         if (VersionRules.IsSatisfied(detected, required, rule))
         {
             run.Log($"Verified {software.Name} {detected}.");
             return run.Result(TaskStates.Completed, process.ExitCode, detected);
         }
 
-        if (InstallerFailure(software.Name, process) is { } reason)
+        if (InstallerFailures.Explain(software.Name, process) is { } reason)
         {
             return run.Failed(reason, process.ExitCode, detected);
         }
@@ -131,38 +130,22 @@ public class AutomationExecutor
             process.ExitCode, detected);
     }
 
-    /// <summary>Explains common winget and Windows Installer exit codes.</summary>
-    public static string? InstallerFailure(string name, ProcessResult process)
+    private static Dictionary<string, string> CreateInstallParameters(InstallInput input)
     {
-        var code = unchecked((uint)process.ExitCode);
-        var text = $"{process.Output}\n{process.Error}";
-        bool Has(string phrase) => text.Contains(phrase, StringComparison.OrdinalIgnoreCase);
-
-        if (code is 0x8A150109 or 0x8A15010A or 0x8A15010B or 3010 or 1641 || Has("Restart your PC to finish installation"))
+        var (software, required, rule) = input;
+        var parameters = new Dictionary<string, string> { ["PackageId"] = ResolvePackageId(software, required, rule) };
+        var exactVersion = rule == VersionRules.Exact
+            ? string.Join('.', required.Split('.').TakeWhile(part => int.TryParse(part, out _)))
+            : string.Empty;
+        if (exactVersion.Length > 0)
         {
-            return $"{name} needs a restart. Restart Windows, start the Local Agent and retry.";
+            parameters["ExactVersion"] = exactVersion;
         }
 
-        if (code is 0x8A15010C or 0x800704C7 or 1602 or 1223 || Has("cancelled by the user") || Has("canceled by the user"))
-        {
-            return $"The installation of {name} was stopped because the permission prompt was declined or the installer was cancelled.";
-        }
-
-        return code switch
-        {
-            0x8A150105 => $"Not enough disk space to install {name}.",
-            0x8A150101 or 0x8A150103 or 0x8A150111 => $"{name} is in use. Close it, then retry.",
-            0x8A150102 or 1618 => "Another installation is already running. Wait for it to finish, then retry.",
-            0x8A150107 => $"Installing {name} needs a network connection.",
-            0x8A150014 => $"The approved source has no package for this {name} version.",
-            0x8A15010F => $"Your organisation's policy blocks installing {name}. Contact IT.",
-            0x8A15010D => $"Another version of {name} is already installed.",
-            0x8A15010E => $"A newer version of {name} is installed. Uninstall it first, then retry.",
-            _ => null
-        };
+        return parameters;
     }
 
-    private static string PackageId(SoftwareDefinition software, string required, string rule)
+    private static string ResolvePackageId(SoftwareDefinition software, string required, string rule)
     {
         var parts = rule == VersionRules.Latest ? Array.Empty<string>() : required.Split('.');
         var major = VersionRules.Major(parts.FirstOrDefault());
@@ -196,13 +179,7 @@ public class AutomationExecutor
         return id.Replace("{major}", major?.ToString() ?? LatestDotNetMajor);
     }
 
-    private async Task<string?> DetectBestAsync(SoftwareDefinition software, string required, string rule,
-        CancellationToken cancellationToken)
-    {
-        return Best(await _detector.DetectAsync(software, cancellationToken), required, rule);
-    }
-
-    private static string? Best(IReadOnlyList<string> versions, string required, string rule) =>
+    private static string? ChooseVersion(IReadOnlyList<string> versions, string required, string rule) =>
         versions.FirstOrDefault(version => VersionRules.IsSatisfied(version, required, rule))
         ?? versions.OrderByDescending(VersionRules.Major).FirstOrDefault();
 
@@ -211,10 +188,11 @@ public class AutomationExecutor
         var destination = new Workspace(_options.ResolvedWorkspaceRoot).Resolve(task.ProjectFolder, task.RepositoryFolder);
         Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
         run.Log($"Destination: {destination}");
+        var (url, branch) = CloneInput.From(task);
         return Complete(run, await _scripts.RunAsync(AgentScript.CloneRepository, new Dictionary<string, string>
         {
-            ["Url"] = task.RepositoryUrl!,
-            ["Branch"] = task.Branch!,
+            ["Url"] = url,
+            ["Branch"] = branch,
             ["Destination"] = destination
         }, cancellationToken));
     }
@@ -265,9 +243,7 @@ public class AutomationExecutor
         }
 
         var variables = task.EnvironmentVariables!;
-        var id = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(directory.ToUpperInvariant())));
-        var manifest = Path.Combine(_options.ResolvedDataDirectory, "env", $"{id}.bin");
-        var result = EnvFile.Write(directory, variables, manifest, task.OverwriteLocalValues);
+        var result = EnvFile.Write(directory, variables, GetManifestPath(directory), task.OverwriteLocalValues);
         if (variables.Count > 0)
         {
             run.Log($"Wrote {string.Join(", ", variables.Select(item => item.Name))} to {result.Path}.");
@@ -285,12 +261,18 @@ public class AutomationExecutor
         return run.Result(TaskStates.Completed, 0);
     }
 
-    private async Task<TaskResultRequest> VerifyAsync(AgentTask task, Run run, CancellationToken cancellationToken)
+    private string GetManifestPath(string directory)
     {
-        var software = task.Verify!.Select(item => SoftwareCatalog.FindSoftware(item.Key)!).ToList();
+        var id = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(directory.ToUpperInvariant())));
+        return Path.Combine(_options.ResolvedDataDirectory, "env", $"{id}.bin");
+    }
+
+    private async Task<TaskResultRequest> VerifyAsync(List<RequiredSoftware> requirements, Run run, CancellationToken cancellationToken)
+    {
+        var software = requirements.Select(requirement => SoftwareCatalog.FindSoftware(requirement.Key)!).ToList();
         var found = await _scanner.ScanAsync(software, cancellationToken);
         var failures = new List<string>();
-        foreach (var requirement in task.Verify!)
+        foreach (var requirement in requirements)
         {
             var satisfied = found.Any(item => item.Key == requirement.Key
                 && VersionRules.IsSatisfied(item.Version, requirement.RequiredVersion, requirement.VersionRule));

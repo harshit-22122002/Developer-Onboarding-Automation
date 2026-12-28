@@ -9,7 +9,8 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace DeveloperOnboarding.Tests.Integration;
 
-public partial class OnboardingWorkflowTests
+[Collection(ApiCollection.Name)]
+public class WorkflowRegressionTests(ApiFactory factory) : IntegrationTest(factory)
 {
     [Fact]
     public async Task A_task_cannot_run_parameters_the_project_no_longer_has()
@@ -106,7 +107,7 @@ public partial class OnboardingWorkflowTests
 
         await GeneratePlanAsync(world, newDeviceId);
 
-        await DatabaseAsync(async db => Assert.Equal(AIPlan.Superseded, (await db.AIPlans.SingleAsync(item => item.PlanId == first.PlanId)).Status));
+        await DatabaseAsync(async db => Assert.Equal(SetupPlan.Superseded, (await db.SetupPlans.SingleAsync(item => item.PlanId == first.PlanId)).Status));
     }
 
     [Fact]
@@ -118,8 +119,8 @@ public partial class OnboardingWorkflowTests
         {
             await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => GeneratePlanAsync(world, deviceId)));
 
-            await DatabaseAsync(async db => Assert.Single(await db.AIPlans
-                .Where(item => item.ProjectId == world.ProjectId && item.Status == AIPlan.Active)
+            await DatabaseAsync(async db => Assert.Single(await db.SetupPlans
+                .Where(item => item.ProjectId == world.ProjectId && item.Status == SetupPlan.Active)
                 .ToListAsync()));
         }
     }
@@ -160,23 +161,5 @@ public partial class OnboardingWorkflowTests
             new { machineName = "PC-1", osInfo = "Windows 11", software = new object?[] { null } });
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-    }
-
-    /// <summary>Node 18 and no Git, so the plan updates Node, installs Git, clones, installs dependencies and verifies.</summary>
-    private async Task<(World World, HttpClient Agent, int DeviceId, PlanDto Plan)> PlanAsync()
-    {
-        var world = await ArrangeAsync();
-        var (agent, deviceId) = await ConnectAsync(world.Developer);
-        await UploadScanAsync(agent, ("nodejs", "18.19.0"), ("git", null));
-        return (world, agent, deviceId, await GeneratePlanAsync(world, deviceId));
-    }
-
-    private static async Task<ProjectDetailDto> DetailAsync(World world) =>
-        (await world.Admin.GetFromJsonAsync<ProjectDetailDto>($"/api/projects/{world.ProjectId}"))!;
-
-    private async Task DatabaseAsync(Func<AppDbContext, Task> work)
-    {
-        using var scope = _factory.Services.CreateScope();
-        await work(scope.ServiceProvider.GetRequiredService<AppDbContext>());
     }
 }

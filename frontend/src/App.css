@@ -32,7 +32,7 @@ a:hover {
 }
 
 .mono {
-  font-family: Consolas, "Cascadia Code", monospace;
+  font-family: Consolas, 'Cascadia Code', monospace;
   font-size: 13px;
 }
 
@@ -240,7 +240,7 @@ select:disabled {
   color: var(--muted);
 }
 
-input[type="checkbox"] {
+input[type='checkbox'] {
   width: 16px;
   height: 16px;
   padding: 0;
@@ -722,7 +722,7 @@ legend {
 }
 
 .hero::after {
-  content: "";
+  content: '';
   position: absolute;
   right: -60px;
   top: -80px;
@@ -815,11 +815,26 @@ legend {
   border-radius: 9px;
 }
 
-.tile.good { background: var(--good-bg); color: var(--good); }
-.tile.warn { background: var(--warn-bg); color: var(--warn); }
-.tile.bad { background: var(--bad-bg); color: var(--bad); }
-.tile.info { background: var(--info-bg); color: var(--info); }
-.tile.neutral { background: var(--neutral-bg); color: var(--neutral); }
+.tile.good {
+  background: var(--good-bg);
+  color: var(--good);
+}
+.tile.warn {
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+.tile.bad {
+  background: var(--bad-bg);
+  color: var(--bad);
+}
+.tile.info {
+  background: var(--info-bg);
+  color: var(--info);
+}
+.tile.neutral {
+  background: var(--neutral-bg);
+  color: var(--neutral);
+}
 
 .avatar {
   width: 32px;
@@ -834,9 +849,15 @@ legend {
   flex: none;
 }
 
-.avatar.c1 { background: linear-gradient(135deg, #f59e0b, #ef476f); }
-.avatar.c2 { background: linear-gradient(135deg, #10b981, #0ea5e9); }
-.avatar.c3 { background: linear-gradient(135deg, #a855f7, #ec4899); }
+.avatar.c1 {
+  background: linear-gradient(135deg, #f59e0b, #ef476f);
+}
+.avatar.c2 {
+  background: linear-gradient(135deg, #10b981, #0ea5e9);
+}
+.avatar.c3 {
+  background: linear-gradient(135deg, #a855f7, #ec4899);
+}
 
 .person {
   display: flex;
@@ -876,18 +897,33 @@ td .person .break {
 }
 
 .badge::before {
-  content: "";
+  content: '';
   width: 6px;
   height: 6px;
   border-radius: 50%;
   background: currentColor;
 }
 
-.badge.good { background: var(--good-bg); color: var(--good); }
-.badge.warn { background: var(--warn-bg); color: var(--warn); }
-.badge.bad { background: var(--bad-bg); color: var(--bad); }
-.badge.info { background: var(--info-bg); color: var(--info); }
-.badge.neutral { background: var(--neutral-bg); color: var(--neutral); }
+.badge.good {
+  background: var(--good-bg);
+  color: var(--good);
+}
+.badge.warn {
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+.badge.bad {
+  background: var(--bad-bg);
+  color: var(--bad);
+}
+.badge.info {
+  background: var(--info-bg);
+  color: var(--info);
+}
+.badge.neutral {
+  background: var(--neutral-bg);
+  color: var(--neutral);
+}
 
 .chip {
   display: inline-flex;
@@ -1089,7 +1125,7 @@ td.actions {
   color: var(--muted);
 }
 
-.pills button[aria-pressed="true"] {
+.pills button[aria-pressed='true'] {
   background: var(--text);
   border-color: var(--text);
   color: #fff;
@@ -1111,7 +1147,7 @@ td.actions {
   color: var(--muted);
 }
 
-.tabs button[aria-selected="true"] {
+.tabs button[aria-selected='true'] {
   color: var(--primary);
   border-bottom-color: var(--primary);
 }
@@ -1130,7 +1166,9 @@ td.actions {
   align-content: start;
   color: var(--text);
   text-decoration: none;
-  transition: transform 0.15s, border-color 0.15s;
+  transition:
+    transform 0.15s,
+    border-color 0.15s;
 }
 
 .project-card:hover {
@@ -1166,7 +1204,7 @@ td.actions {
 }
 
 .timeline li:not(:last-child)::before {
-  content: "";
+  content: '';
   position: absolute;
   left: 15px;
   top: 44px;
@@ -1242,7 +1280,9 @@ td.actions {
 .ai {
   border: 1px solid transparent;
   border-radius: 16px;
-  background: linear-gradient(#fbfaff, #fbfaff) padding-box, linear-gradient(135deg, #a99cff, #7cc7f2) border-box;
+  background:
+    linear-gradient(#fbfaff, #fbfaff) padding-box,
+    linear-gradient(135deg, #a99cff, #7cc7f2) border-box;
   padding: 18px 20px;
   display: flex;
   gap: 14px;
@@ -1348,7 +1388,9 @@ td.actions {
 }
 
 .code {
-  font: 700 26px Consolas, monospace;
+  font:
+    700 26px Consolas,
+    monospace;
   letter-spacing: 5px;
   background: var(--primary-soft);
   color: var(--primary);
@@ -1362,7 +1404,9 @@ pre {
   color: #d7dbff;
   border-radius: 12px;
   padding: 14px 16px;
-  font: 12.5px/1.6 Consolas, monospace;
+  font:
+    12.5px/1.6 Consolas,
+    monospace;
   overflow: auto;
   max-height: 360px;
   white-space: pre-wrap;
@@ -1440,7 +1484,7 @@ dd {
 }
 
 .auth-hero::before {
-  content: "";
+  content: '';
   position: absolute;
   width: 520px;
   height: 520px;

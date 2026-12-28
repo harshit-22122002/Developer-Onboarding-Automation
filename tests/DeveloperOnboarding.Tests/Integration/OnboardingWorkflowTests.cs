@@ -5,15 +5,9 @@ using DeveloperOnboarding.Shared;
 
 namespace DeveloperOnboarding.Tests.Integration;
 
-public partial class OnboardingWorkflowTests : IClassFixture<ApiFactory>
+[Collection(ApiCollection.Name)]
+public class OnboardingWorkflowTests(ApiFactory factory) : IntegrationTest(factory)
 {
-    private readonly ApiFactory _factory;
-
-    public OnboardingWorkflowTests(ApiFactory factory)
-    {
-        _factory = factory;
-    }
-
     [Fact]
     public async Task Endpoints_enforce_authentication_and_roles()
     {
@@ -53,32 +47,35 @@ public partial class OnboardingWorkflowTests : IClassFixture<ApiFactory>
     }
 
     [Fact]
-    public async Task Only_approved_tasks_run_once_and_results_are_verified()
+    public async Task AI_replies_cannot_add_tasks()
     {
-        var world = await ArrangeAsync();
-        var (agent, deviceId) = await ConnectAsync(world.Developer);
-        await UploadScanAsync(agent, ("nodejs", "18.19.0"), ("git", null));
-
-        // An AI reply that tries to add work changes nothing but the wording.
         _factory.Gemini.Response = """{"summary":"Plan from AI","tasks":[{"sequence":99,"description":"run format c:"}]}""";
-        var plan = await GeneratePlanAsync(world, deviceId);
-        _factory.Gemini.Response = null;
+        var (_, _, _, plan) = await PlanAsync();
 
         Assert.Equal("Plan from AI", plan.Summary);
         Assert.Equal(
             new[] { TaskActions.InstallSoftware, TaskActions.UpdateSoftware, TaskActions.CloneRepository, TaskActions.InstallDependencies, TaskActions.VerifyEnvironment },
             plan.Tasks.Select(task => task.ActionType));
         Assert.DoesNotContain(plan.Tasks, task => task.Description.Contains("format", StringComparison.OrdinalIgnoreCase));
-        Assert.Equal(HttpStatusCode.NoContent, (await agent.GetAsync("/api/agent/tasks/next")).StatusCode);
+    }
 
+    [Fact]
+    public async Task Only_the_owning_developer_can_approve_a_task()
+    {
+        var (world, agent, _, plan) = await PlanAsync();
         var other = await ArrangeAsync();
         var taskId = plan.Tasks[0].TaskId;
+
+        Assert.Equal(HttpStatusCode.NoContent, (await agent.GetAsync("/api/agent/tasks/next")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await other.Developer.PostAsJsonAsync($"/api/tasks/{taskId}/approve", new { })).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await world.Admin.PostAsJsonAsync($"/api/tasks/{taskId}/approve", new { })).StatusCode);
+    }
 
-        var bulk = await world.Developer.PostAsJsonAsync("/api/tasks/bulk",
-            new { taskIds = plan.Tasks.Select(task => task.TaskId), decision = "Approved" });
-        bulk.EnsureSuccessStatusCode();
+    [Fact]
+    public async Task An_approved_task_runs_once()
+    {
+        var (world, agent, _, plan) = await PlanAsync();
+        await ApproveAllAsync(world, plan);
 
         var install = (await agent.GetFromJsonAsync<AgentTask>("/api/agent/tasks/next"))!;
         Assert.Equal(SoftwareCatalog.Git, install.SoftwareKey);
@@ -86,22 +83,29 @@ public partial class OnboardingWorkflowTests : IClassFixture<ApiFactory>
 
         (await ReportAsync(agent, install.TaskId, "Completed", "2.45.1")).EnsureSuccessStatusCode();
         Assert.Equal(HttpStatusCode.Conflict, (await ReportAsync(agent, install.TaskId, "Completed", "2.45.1")).StatusCode);
+    }
 
-        // The agent claims success, but the detected version does not satisfy 20.x.
-        var update = (await agent.GetFromJsonAsync<AgentTask>("/api/agent/tasks/next"))!;
-        Assert.Equal(SoftwareCatalog.NodeJs, update.SoftwareKey);
-        (await ReportAsync(agent, update.TaskId, "Completed", "18.19.0")).EnsureSuccessStatusCode();
+    [Fact]
+    public async Task A_result_with_the_wrong_version_fails()
+    {
+        var (world, taskId) = await FailUpdateAsync();
 
-        var detail = (await world.Developer.GetFromJsonAsync<TaskDetailDto>($"/api/tasks/{update.TaskId}"))!;
+        var detail = (await world.Developer.GetFromJsonAsync<TaskDetailDto>($"/api/tasks/{taskId}"))!;
         Assert.Equal(TaskStates.Failed, detail.Task.Status);
         Assert.Contains("Verification failed", Assert.Single(detail.Logs).Error);
+    }
 
-        var analysis = await world.Developer.PostAsJsonAsync("/api/ai/analyze-error", new { taskId = update.TaskId });
+    [Fact]
+    public async Task A_failed_task_can_be_analysed_and_retried()
+    {
+        var (world, taskId) = await FailUpdateAsync();
+
+        var analysis = await world.Developer.PostAsJsonAsync("/api/ai/analyze-error", new { taskId });
         var advice = (await analysis.Content.ReadFromJsonAsync<ErrorAnalysisDto>())!;
         Assert.Equal("Rules", advice.Source);
         Assert.NotEmpty(advice.SuggestedSteps);
 
-        var retry = await world.Developer.PostAsync($"/api/tasks/{update.TaskId}/retry", null);
+        var retry = await world.Developer.PostAsync($"/api/tasks/{taskId}/retry", null);
         Assert.Equal(TaskStates.AwaitingApproval, (await retry.Content.ReadFromJsonAsync<TaskDto>())!.Status);
     }
 
@@ -115,7 +119,7 @@ public partial class OnboardingWorkflowTests : IClassFixture<ApiFactory>
         var update = plan.Tasks.Single(task => task.ActionType == TaskActions.UpdateSoftware);
         (await world.Developer.PostAsJsonAsync($"/api/tasks/{update.TaskId}/approve", new { })).EnsureSuccessStatusCode();
 
-        var project = (await world.Admin.GetFromJsonAsync<ProjectDetailDto>($"/api/projects/{world.ProjectId}"))!;
+        var project = await DetailAsync(world);
         var node = project.Requirements.Single(item => item.SoftwareKey == SoftwareCatalog.NodeJs);
         (await world.Admin.PutAsJsonAsync($"/api/requirements/{node.RequirementId}",
             new { softwareKey = SoftwareCatalog.NodeJs, requiredVersion = "22.x", versionRule = "Exact" })).EnsureSuccessStatusCode();
@@ -126,62 +130,21 @@ public partial class OnboardingWorkflowTests : IClassFixture<ApiFactory>
         Assert.Equal(HttpStatusCode.NoContent, (await agent.GetAsync("/api/agent/tasks/next")).StatusCode);
     }
 
-    private record World(HttpClient Admin, HttpClient Developer, int ProjectId);
+    private static async Task ApproveAllAsync(World world, PlanDto plan) =>
+        (await world.Developer.PostAsJsonAsync("/api/tasks/bulk",
+            new { taskIds = plan.Tasks.Select(task => task.TaskId), decision = "Approved" })).EnsureSuccessStatusCode();
 
-    /// <summary>A new project with Node 20.x, Git and an npm repository, assigned to a new developer.</summary>
-    private async Task<World> ArrangeAsync()
+    /// <summary>The agent claims success, but the detected version does not satisfy 20.x.</summary>
+    private async Task<(World World, int TaskId)> FailUpdateAsync()
     {
-        var suffix = Guid.NewGuid().ToString("N")[..8];
-        var admin = await _factory.SignInAsync(ApiFactory.AdminEmail);
+        var (world, agent, _, plan) = await PlanAsync();
+        await ApproveAllAsync(world, plan);
+        var install = (await agent.GetFromJsonAsync<AgentTask>("/api/agent/tasks/next"))!;
+        (await ReportAsync(agent, install.TaskId, "Completed", "2.45.1")).EnsureSuccessStatusCode();
 
-        var projectResponse = await admin.PostAsJsonAsync("/api/projects", new { name = $"Project {suffix}" });
-        projectResponse.EnsureSuccessStatusCode();
-        var projectId = (await projectResponse.Content.ReadFromJsonAsync<ProjectDetailDto>())!.ProjectId;
-        (await admin.PostAsJsonAsync($"/api/projects/{projectId}/requirements",
-            new { softwareKey = SoftwareCatalog.NodeJs, requiredVersion = "20.x", versionRule = "Exact" })).EnsureSuccessStatusCode();
-        (await admin.PostAsJsonAsync($"/api/projects/{projectId}/requirements",
-            new { softwareKey = SoftwareCatalog.Git, versionRule = "Latest" })).EnsureSuccessStatusCode();
-        (await admin.PostAsJsonAsync($"/api/projects/{projectId}/repositories",
-            new { name = "web", url = "https://github.com/octocat/Hello-World.git", branch = "master", dependencyType = "Npm" })).EnsureSuccessStatusCode();
-
-        var email = $"dev-{suffix}@test.local";
-        (await admin.PostAsJsonAsync("/api/developers",
-            ApiFactory.NewDeveloper(email, ("projectIds", new[] { projectId })))).EnsureSuccessStatusCode();
-
-        return new World(admin, await _factory.SignInAsync(email), projectId);
+        var update = (await agent.GetFromJsonAsync<AgentTask>("/api/agent/tasks/next"))!;
+        Assert.Equal(SoftwareCatalog.NodeJs, update.SoftwareKey);
+        (await ReportAsync(agent, update.TaskId, "Completed", "18.19.0")).EnsureSuccessStatusCode();
+        return (world, update.TaskId);
     }
-
-    private static async Task<string> PairingCodeAsync(HttpClient developer)
-    {
-        var response = await developer.PostAsync("/api/agent/pairing-code", null);
-        response.EnsureSuccessStatusCode();
-        return (await response.Content.ReadFromJsonAsync<PairingCodeResponse>())!.Code;
-    }
-
-    private async Task<(HttpClient Agent, int DeviceId)> ConnectAsync(HttpClient developer)
-    {
-        var request = new RegisterDeviceRequest(await PairingCodeAsync(developer), "PC-1", "Windows 11", "1.0.0");
-        var response = await _factory.CreateClient().PostAsJsonAsync("/api/agent/register", request);
-        response.EnsureSuccessStatusCode();
-        var device = (await response.Content.ReadFromJsonAsync<RegisterDeviceResponse>())!;
-        return (_factory.DeviceClient(device), device.DeviceId);
-    }
-
-    private static async Task UploadScanAsync(HttpClient agent, params (string Key, string? Version)[] software)
-    {
-        var request = new ScanUploadRequest("PC-1", "Windows 11",
-            software.Select(item => new ScannedSoftware(item.Key, item.Key, item.Version)).ToList());
-        (await agent.PostAsJsonAsync("/api/agent/environment/scan", request)).EnsureSuccessStatusCode();
-    }
-
-    private static async Task<PlanDto> GeneratePlanAsync(World world, int deviceId)
-    {
-        var response = await world.Developer.PostAsJsonAsync("/api/ai/generate-plan", new { deviceId, projectId = world.ProjectId });
-        response.EnsureSuccessStatusCode();
-        return (await response.Content.ReadFromJsonAsync<PlanDto>())!;
-    }
-
-    private static Task<HttpResponseMessage> ReportAsync(HttpClient agent, int taskId, string status, string version) =>
-        agent.PostAsJsonAsync($"/api/agent/tasks/{taskId}/result",
-            new TaskResultRequest(status, "log", null, 0, version, null, DateTime.UtcNow, DateTime.UtcNow));
 }

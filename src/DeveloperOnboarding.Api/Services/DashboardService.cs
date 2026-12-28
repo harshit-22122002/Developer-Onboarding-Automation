@@ -17,7 +17,7 @@ public class DashboardService
     private readonly IRepository<TaskApproval> _approvals;
     private readonly IRepository<TaskExecutionLog> _logs;
     private readonly IRepository<EnvironmentScan> _scans;
-    private readonly IRepository<AIPlan> _plans;
+    private readonly IRepository<SetupPlan> _plans;
     private readonly DeveloperService _developerService;
     private readonly CurrentUser _currentUser;
 
@@ -29,7 +29,7 @@ public class DashboardService
         IRepository<TaskApproval> approvals,
         IRepository<TaskExecutionLog> logs,
         IRepository<EnvironmentScan> scans,
-        IRepository<AIPlan> plans,
+        IRepository<SetupPlan> plans,
         DeveloperService developerService,
         CurrentUser currentUser)
     {
@@ -49,7 +49,7 @@ public class DashboardService
     {
         var developers = await _developerService.GetAllAsync();
         var active = developers.Where(item => item.IsActive).ToList();
-        var activeTasks = _tasks.Query().Where(item => item.Plan.Status == AIPlan.Active && !item.Plan.Project.IsArchived
+        var activeTasks = _tasks.Query().Where(item => item.Plan.Status == SetupPlan.Active && !item.Plan.Project.IsArchived
             && item.Plan.Developer.User.IsActive && item.Plan.Developer.DeveloperProjects.Any(link => link.ProjectId == item.Plan.ProjectId));
 
         var progress = await _projects.Query()
@@ -59,8 +59,8 @@ public class DashboardService
                 item.ProjectId,
                 item.Name,
                 item.DeveloperProjects.Count,
-                item.AIPlans.Where(plan => plan.Status == AIPlan.Active).SelectMany(plan => plan.Tasks).Count(task => task.Status == TaskStates.Completed),
-                item.AIPlans.Where(plan => plan.Status == AIPlan.Active).SelectMany(plan => plan.Tasks).Count()))
+                item.SetupPlans.Where(plan => plan.Status == SetupPlan.Active).SelectMany(plan => plan.Tasks).Count(task => task.Status == TaskStates.Completed),
+                item.SetupPlans.Where(plan => plan.Status == SetupPlan.Active).SelectMany(plan => plan.Tasks).Count()))
             .ToListAsync();
 
         return new AdminDashboardDto(
@@ -82,7 +82,7 @@ public class DashboardService
             ?? throw AppException.NotFound("Developer profile was not found.");
         var cutoff = DateTime.UtcNow - AgentConnection.HeartbeatTimeout;
         var statuses = await _tasks.Query()
-            .Where(item => item.Plan.DeveloperId == developerId && item.Plan.Status == AIPlan.Active && !item.Plan.Project.IsArchived
+            .Where(item => item.Plan.DeveloperId == developerId && item.Plan.Status == SetupPlan.Active && !item.Plan.Project.IsArchived
                 && item.Plan.Developer.DeveloperProjects.Any(link => link.ProjectId == item.Plan.ProjectId))
             .Select(item => item.Status)
             .ToListAsync();
@@ -98,7 +98,7 @@ public class DashboardService
             statuses.Count(item => item == TaskStates.Failed),
             statuses.Count,
             await ActivityAsync(developerId, 10),
-            await _plans.Query().CountAsync(item => item.DeveloperId == developerId && item.Status == AIPlan.Active
+            await _plans.Query().CountAsync(item => item.DeveloperId == developerId && item.Status == SetupPlan.Active
                 && item.OutdatedReason != null && item.Scan.Device.RevokedAt == null && !item.Project.IsArchived
                 && item.Developer.DeveloperProjects.Any(link => link.ProjectId == item.ProjectId)));
     }

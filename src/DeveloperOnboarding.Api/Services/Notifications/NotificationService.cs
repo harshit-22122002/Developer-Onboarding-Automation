@@ -32,23 +32,25 @@ public class NotificationService
         _options = options.Value;
     }
 
-    public async Task DeveloperCreatedAsync(User user, IReadOnlyCollection<int> projectIds, bool selfRegistered)
+    public async Task DeveloperRegisteredAsync(User user)
+    {
+        var developer = user.Developer!;
+        var details = ProfileDetails(developer, user.Email);
+        Queue(EmailKinds.Registration, user.Email, developer.FullName, "Welcome to Developer Onboarding",
+            ["Your developer account is ready.", "Connect your computer from the dashboard to begin. An administrator will assign your projects."],
+            details, ("Open dashboard", "/developer"));
+        await AdminsAsync(EmailKinds.NewDeveloper, $"New developer registered: {NameOf(developer, user.Email)}",
+            ["A developer registered an account. Review the profile and assign projects."], details, ("View developers", "/admin/developers"));
+    }
+
+    public async Task DeveloperCreatedAsync(User user, IReadOnlyCollection<int> projectIds)
     {
         var developer = user.Developer!;
         var projects = projectIds.Count == 0 ? new List<string>()
-            : await _projects.Query().Where(item => projectIds.Contains(item.ProjectId)).OrderBy(item => item.Name).Select(item => item.Name).ToListAsync();
+            : await _projects.Query().Where(project => projectIds.Contains(project.ProjectId))
+                .OrderBy(project => project.Name).Select(project => project.Name).ToListAsync();
         var details = ProfileDetails(developer, user.Email);
         details.Add(new("Projects", string.Join(", ", projects)));
-
-        if (selfRegistered)
-        {
-            Queue(EmailKinds.Registration, user.Email, developer.FullName, "Welcome to Developer Onboarding",
-                ["Your developer account is ready.", "Connect your computer from the dashboard to begin. An administrator will assign your projects."],
-                details, ("Open dashboard", "/developer"));
-            await AdminsAsync(EmailKinds.NewDeveloper, $"New developer registered: {NameOf(developer, user.Email)}",
-                ["A developer registered an account. Review the profile and assign projects."], details, ("View developers", "/admin/developers"));
-            return;
-        }
 
         Queue(EmailKinds.Welcome, user.Email, developer.FullName, "Your developer onboarding account is ready",
             [
@@ -129,29 +131,44 @@ public class NotificationService
             [new("Project", project.Name), new("Description", Shorten(project.Description, 300))], ("View my projects", "/developer/projects"));
     }
 
-    public async Task ProjectRemovedAsync(int developerId, string projectName, bool archived = false)
+    public Task ProjectRemovedAsync(int developerId, string projectName) =>
+        QueueProjectRemovalAsync(developerId, projectName, $"{projectName} was removed",
+            "An administrator removed this project. Its open setup tasks were cancelled.");
+
+    public Task ProjectUnassignedAsync(int developerId, string projectName) =>
+        QueueProjectRemovalAsync(developerId, projectName, $"You were removed from {projectName}",
+            "An administrator removed you from this project. Its pending setup tasks were cancelled.");
+
+    private async Task QueueProjectRemovalAsync(int developerId, string projectName, string subject, string message)
     {
         if (await ActiveDeveloperAsync(developerId) is not { } developer)
         {
             return;
         }
 
-        Queue(EmailKinds.ProjectRemoved, developer.User.Email, developer.FullName,
-            archived ? $"{projectName} was removed" : $"You were removed from {projectName}",
-            [archived
-                ? "An administrator removed this project. Its open setup tasks were cancelled."
-                : "An administrator removed you from this project. Its pending setup tasks were cancelled.",
-                "Files already on your computer were left in place."],
+        Queue(EmailKinds.ProjectRemoved, developer.User.Email, developer.FullName, subject,
+            [message, "Files already on your computer were left in place."],
             [new("Project", projectName), When()]);
     }
 
-    public void DevicePaired(Developer developer, Device device, bool replaced) =>
+    public void DevicePaired(Developer developer, Device device) =>
+        QueueDevicePaired(developer, device, "A new computer was paired with your account.");
+
+    public void DevicePairedAgain(Developer developer, Device device) =>
+        QueueDevicePaired(developer, device, "This computer was paired again with your account.");
+
+    private void QueueDevicePaired(Developer developer, Device device, string message) =>
         Queue(EmailKinds.DevicePaired, developer.User.Email, developer.FullName, $"{device.MachineName} was connected to your account",
-            [replaced ? "This computer was paired again with your account." : "A new computer was paired with your account.",
-                "If you do not recognise this computer, disconnect it from the Computer page."],
+            [message, "If you do not recognise this computer, disconnect it from the Computer page."],
             [new("Computer", device.MachineName), new("Operating system", device.OperatingSystem), When()], ("Manage computers", "/developer/agent"));
 
-    public async Task DeviceDisconnectedAsync(Device device, bool byAdmin)
+    public Task DeviceDisconnectedAsync(Device device) =>
+        QueueDeviceDisconnectedAsync(device, "This computer was disconnected from your account.");
+
+    public Task DeviceDisconnectedByAdminAsync(Device device) =>
+        QueueDeviceDisconnectedAsync(device, "An administrator disconnected this computer from your account.");
+
+    private async Task QueueDeviceDisconnectedAsync(Device device, string message)
     {
         if (await ActiveDeveloperAsync(device.DeveloperId) is not { } developer)
         {
@@ -159,12 +176,12 @@ public class NotificationService
         }
 
         Queue(EmailKinds.DeviceDisconnected, developer.User.Email, developer.FullName, $"{device.MachineName} was disconnected",
-            [byAdmin ? "An administrator disconnected this computer from your account." : "This computer was disconnected from your account.",
+            [message,
                 "Pair it again to continue setup on it."],
             [new("Computer", device.MachineName), When()], ("Manage computers", "/developer/agent"));
     }
 
-    public async Task PlanOutdatedAsync(AIPlan plan, string reason)
+    public async Task PlanOutdatedAsync(SetupPlan plan, string reason)
     {
         var assigned = await _developers.Query().AnyAsync(item => item.DeveloperId == plan.DeveloperId
             && item.DeveloperProjects.Any(link => link.ProjectId == plan.ProjectId));
