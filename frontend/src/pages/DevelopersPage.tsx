@@ -391,7 +391,8 @@ function DeveloperDrawer({ developer, others, projects, canInvite, onClose, onSa
             </label>
             {developer.isActive && !isActive ? (
               <p className="alert warn">
-                Deactivating signs this developer out, disconnects their computers and skips their open tasks.
+                Deactivating signs this developer out, disconnects their computers and skips their open tasks. Project
+                .env values are removed from their computers, and you will be reminded to rotate shared secrets.
               </p>
             ) : signsOut ? (
               <p className="alert warn">Saving signs this developer out of their current sessions.</p>

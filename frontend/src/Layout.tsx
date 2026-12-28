@@ -13,7 +13,13 @@ type NavItem = [path: string, label: string, icon: IconName]
 
 const NAVIGATION: Record<Role, [group: string, items: NavItem[]][]> = {
   Admin: [
-    ['Overview', [['/admin', 'Dashboard', 'home']]],
+    [
+      'Overview',
+      [
+        ['/admin', 'Dashboard', 'home'],
+        ['/admin/monitoring', 'Monitoring', 'scan'],
+      ],
+    ],
     [
       'Manage',
       [

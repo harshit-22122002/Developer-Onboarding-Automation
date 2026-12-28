@@ -284,6 +284,54 @@ public class NotificationService
         }
     }
 
+    public async Task OffboardingStartedAsync(Developer developer, IReadOnlyList<string> secrets)
+    {
+        var name = NameOf(developer, developer.User.Email);
+        List<EmailDetail> details = [new("Developer", name), new("Email", developer.User.Email),
+            new("Secrets", Shorten(string.Join("; ", secrets), 1000)), When()];
+        await AdminsAsync(EmailKinds.RotateSecrets, $"Rotate shared secrets after {name} left",
+            ["This developer received project environment variables. The Local Agent removes them from their computers when those computers next connect.",
+                "Rotate the shared secrets listed here, because they may have been copied, and then mark them as rotated."],
+            details, ("Open monitoring", "/admin/monitoring"));
+    }
+
+    public async Task ComplianceIssueAsync(Developer developer, string machineName, IReadOnlyList<string> issues)
+    {
+        var name = NameOf(developer, developer.User.Email);
+        List<EmailDetail> details = [new("Developer", name), new("Computer", machineName),
+            new("Issues", Shorten(string.Join("; ", issues), 1000)), When()];
+        Queue(EmailKinds.ComplianceIssue, developer.User.Email, developer.FullName, $"{machineName} no longer meets your project requirements",
+            ["A scheduled check found software that is missing or out of date. Generate a new setup plan to fix it."],
+            details, ("Open setup plan", "/developer/plan"));
+        await AdminsAsync(EmailKinds.ComplianceIssue, $"{machineName} is out of compliance",
+            ["A scheduled check found that this computer no longer meets its project requirements."],
+            details, ("Open monitoring", "/admin/monitoring"));
+    }
+
+    public async Task OnboardingOverdueAsync(Developer developer, DateTime dueAt, bool first)
+    {
+        var name = NameOf(developer, developer.User.Email);
+        List<EmailDetail> details = [new("Developer", name), new("Email", developer.User.Email),
+            new("Due", dueAt.ToString("d MMMM yyyy", CultureInfo.InvariantCulture))];
+        Queue(EmailKinds.OnboardingOverdue, developer.User.Email, developer.FullName, "Finish setting up your development environment",
+            ["Your developer onboarding is overdue. Open your dashboard to continue where you left off."],
+            details, ("Open dashboard", "/developer"));
+        if (!first)
+        {
+            return;
+        }
+
+        var subject = $"{name}'s onboarding is overdue";
+        var admins = await AdminsAsync(EmailKinds.OnboardingOverdue, subject,
+            ["This developer has not finished onboarding by the due date."], details, ("Open monitoring", "/admin/monitoring"));
+        if (!string.IsNullOrEmpty(developer.ManagerEmail) && developer.ManagerEmail != developer.User.Email
+            && !admins.Contains(developer.ManagerEmail))
+        {
+            Queue(EmailKinds.OnboardingOverdue, developer.ManagerEmail, developer.ManagerName, subject,
+                ["Your team member has not finished setting up their development environment."], details);
+        }
+    }
+
     private async Task<List<string>> AdminsAsync(string kind, string subject, string[] paragraphs, List<EmailDetail> details, (string, string) action)
     {
         var admins = await _users.Query().Where(item => item.IsActive && item.Role.RoleName == RoleNames.Admin).Select(item => item.Email).ToListAsync();

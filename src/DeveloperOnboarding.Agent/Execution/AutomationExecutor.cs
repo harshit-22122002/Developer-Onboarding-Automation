@@ -282,6 +282,40 @@ public class AutomationExecutor
         return run.Result(TaskStates.Completed, 0);
     }
 
+    /// <summary>Removes every variable this agent wrote to the given folders' .env files.</summary>
+    public CleanupResult CleanUp(IEnumerable<CleanupFolder> folders)
+    {
+        if (_options.DryRun)
+        {
+            return new CleanupResult(false, 0, "The Local Agent runs in dry-run mode, so nothing was removed.");
+        }
+
+        var workspace = new Workspace(_options.ResolvedWorkspaceRoot);
+        var removed = 0;
+        var failures = new List<string>();
+        foreach (var folder in folders)
+        {
+            try
+            {
+                var directory = folder.RepositoryFolder is null
+                    ? workspace.ResolveProject(folder.ProjectFolder)
+                    : workspace.Resolve(folder.ProjectFolder, folder.RepositoryFolder);
+                var manifest = GetManifestPath(directory);
+                if (Directory.Exists(directory) && File.Exists(manifest))
+                {
+                    removed += EnvFile.Write(directory, Array.Empty<EnvVariable>(), manifest, overwrite: true).Removed.Count;
+                }
+            }
+            catch (Exception ex) when (ex is AgentTaskException or IOException or UnauthorizedAccessException)
+            {
+                failures.Add(ex.Message);
+            }
+        }
+
+        var note = failures.Count == 0 ? null : string.Join(' ', failures);
+        return new CleanupResult(failures.Count == 0, removed, note is { Length: > 400 } ? note[..400] : note);
+    }
+
     private string GetManifestPath(string directory)
     {
         var id = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(directory.ToUpperInvariant())));

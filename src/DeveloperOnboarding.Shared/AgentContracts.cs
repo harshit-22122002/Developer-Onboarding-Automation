@@ -80,3 +80,13 @@ public record TaskResultRequest(
 public record ResumeRequest(DateTime BootedAt);
 
 public record ResumeResponse(int Resumed, bool WaitingForRestart);
+
+/// <summary>A workspace folder whose .env file the agent wrote. No repository folder means the project folder.</summary>
+public record CleanupFolder(string ProjectFolder, string? RepositoryFolder);
+
+public record CleanupRequest(List<CleanupFolder> Folders);
+
+public record CleanupResult(
+    bool Succeeded,
+    [Range(0, 100000, ErrorMessage = "The number of removed variables is invalid.")] int RemovedVariables,
+    [StringLength(400, ErrorMessage = "The cleanup note can be at most 400 characters.")] string? Note);

@@ -60,6 +60,8 @@ public class Developer
     public DateOnly? StartDate { get; set; }
     public string ManagerName { get; set; } = string.Empty;
     public string ManagerEmail { get; set; } = string.Empty;
+    public int OverdueReminders { get; set; }
+    public DateTime? LastReminderAt { get; set; }
     public int Revision { get; set; }
     public User User { get; set; } = null!;
     public ICollection<DeveloperProject> DeveloperProjects { get; set; } = new List<DeveloperProject>();
@@ -169,6 +171,10 @@ public class Device
     public DateTime RegisteredAt { get; set; } = DateTime.UtcNow;
     public DateTime? RevokedAt { get; set; }
     public DateTime? ScanRequestedAt { get; set; }
+    public DateTime? ComplianceCheckedAt { get; set; }
+
+    /// <summary>Requirements of finished projects that the latest scan no longer meets, one per line.</summary>
+    public string ComplianceIssues { get; set; } = string.Empty;
     public Developer Developer { get; set; } = null!;
     public AgentConnection? Connection { get; set; }
     public ICollection<EnvironmentScan> EnvironmentScans { get; set; } = new List<EnvironmentScan>();

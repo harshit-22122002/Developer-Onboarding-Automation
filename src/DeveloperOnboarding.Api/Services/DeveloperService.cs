@@ -21,6 +21,7 @@ public class DeveloperService
     private readonly ProjectChangeService _changes;
     private readonly NotificationService _notifications;
     private readonly AccountLinkService _links;
+    private readonly OffboardingService _offboarding;
     private readonly ILogger<DeveloperService> _logger;
     private readonly PasswordHasher<User> _passwordHasher = new();
 
@@ -34,8 +35,10 @@ public class DeveloperService
         ProjectChangeService changes,
         NotificationService notifications,
         AccountLinkService links,
+        OffboardingService offboarding,
         ILogger<DeveloperService> logger)
     {
+        _offboarding = offboarding;
         _developers = developers;
         _users = users;
         _roles = roles;
@@ -246,11 +249,16 @@ public class DeveloperService
 
     private async Task ApplyStatusAsync(Developer developer, bool active)
     {
-        var deactivating = developer.User.IsActive && !active;
+        var wasActive = developer.User.IsActive;
         developer.User.IsActive = active;
-        if (deactivating)
+        if (wasActive && !active)
         {
+            await _offboarding.StartAsync(developer);
             await CloseAccessAsync(developer.DeveloperId);
+        }
+        else if (!wasActive && active)
+        {
+            await _offboarding.CancelAsync(developer.DeveloperId);
         }
     }
 
@@ -321,6 +329,7 @@ public class DeveloperService
         if (wasActive)
         {
             _notifications.AccountStatusChanged(developer.User, developer);
+            await _offboarding.StartAsync(developer);
         }
 
         developer.User.SessionVersion++;

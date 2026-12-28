@@ -28,6 +28,10 @@ const TONES: Record<string, Tone> = {
   Viewed: 'warn',
   Unverified: 'warn',
   TemporaryPassword: 'warn',
+  Compliant: 'good',
+  OutOfCompliance: 'bad',
+  Unreachable: 'bad',
+  Cancelled: 'neutral',
 }
 
 const LABELS: Record<string, string> = {
@@ -39,6 +43,7 @@ const LABELS: Record<string, string> = {
   Revoked: 'Disconnected',
   Unverified: 'Email not verified',
   TemporaryPassword: 'Temporary password',
+  OutOfCompliance: 'Out of compliance',
 }
 
 export function toneOf(value: string): Tone {

@@ -40,6 +40,12 @@ public class BackendClient
     public Task<ResumeResponse> ResumeAsync(DateTime bootedAt, CancellationToken cancellationToken) =>
         SendAsync<ResumeResponse>(HttpMethod.Post, "api/agent/tasks/resume", new ResumeRequest(bootedAt), authenticate: true, cancellationToken)!;
 
+    public Task<CleanupRequest> GetCleanupAsync(CancellationToken cancellationToken) =>
+        SendAsync<CleanupRequest>(HttpMethod.Get, "api/agent/cleanup", null, authenticate: true, cancellationToken)!;
+
+    public Task FinishCleanupAsync(CleanupResult result, CancellationToken cancellationToken) =>
+        SendAsync<object>(HttpMethod.Post, "api/agent/cleanup", result, authenticate: true, cancellationToken);
+
     /// <summary>Returns null when no approved task is eligible.</summary>
     public Task<AgentTask?> NextTaskAsync(CancellationToken cancellationToken) =>
         SendAsync<AgentTask>(HttpMethod.Get, "api/agent/tasks/next", null, authenticate: true, cancellationToken);

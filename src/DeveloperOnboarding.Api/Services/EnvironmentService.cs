@@ -13,6 +13,7 @@ public class EnvironmentService
     private readonly IRepository<Device> _devices;
     private readonly IRepository<ProjectRequirement> _requirements;
     private readonly DeviceService _deviceService;
+    private readonly MonitoringService _monitoring;
     private readonly ILogger<EnvironmentService> _logger;
 
     public EnvironmentService(
@@ -20,8 +21,10 @@ public class EnvironmentService
         IRepository<Device> devices,
         IRepository<ProjectRequirement> requirements,
         DeviceService deviceService,
+        MonitoringService monitoring,
         ILogger<EnvironmentService> logger)
     {
+        _monitoring = monitoring;
         _scans = scans;
         _devices = devices;
         _requirements = requirements;
@@ -67,6 +70,7 @@ public class EnvironmentService
 
         MarkRequirementGaps(scan, requirements);
         device.ScanRequestedAt = null;
+        await _monitoring.EvaluateAsync(device, scan);
         _scans.Add(scan);
         await _scans.SaveAsync();
         _logger.LogInformation("Scan {ScanId} stored for device {DeviceId} with {Count} entries",

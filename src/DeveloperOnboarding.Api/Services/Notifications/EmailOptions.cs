@@ -53,4 +53,7 @@ public static class EmailKinds
     public const string PasswordResetLink = "PasswordResetLink";
     public const string EmailVerification = "EmailVerification";
     public const string Invitation = "Invitation";
+    public const string RotateSecrets = "RotateSecrets";
+    public const string ComplianceIssue = "ComplianceIssue";
+    public const string OnboardingOverdue = "OnboardingOverdue";
 }

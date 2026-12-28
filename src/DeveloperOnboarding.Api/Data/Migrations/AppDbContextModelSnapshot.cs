@@ -185,6 +185,9 @@ namespace DeveloperOnboarding.Api.Data.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
 
+                    b.Property<DateTime?>("LastReminderAt")
+                        .HasColumnType("datetime2");
+
                     b.Property<string>("Location")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -204,6 +207,9 @@ namespace DeveloperOnboarding.Api.Data.Migrations
                         .IsRequired()
                         .HasMaxLength(30)
                         .HasColumnType("nvarchar(30)");
+
+                    b.Property<int>("OverdueReminders")
+                        .HasColumnType("int");
 
                     b.Property<string>("PhoneNumber")
                         .IsRequired()
@@ -262,6 +268,13 @@ namespace DeveloperOnboarding.Api.Data.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("DeviceId"));
 
+                    b.Property<DateTime?>("ComplianceCheckedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("ComplianceIssues")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<int>("DeveloperId")
                         .HasColumnType("int");
 
@@ -294,6 +307,49 @@ namespace DeveloperOnboarding.Api.Data.Migrations
                     b.HasIndex("DeveloperId");
 
                     b.ToTable("Devices");
+                });
+
+            modelBuilder.Entity("DeveloperOnboarding.Api.Entities.DeviceCleanup", b =>
+                {
+                    b.Property<int>("DeviceCleanupId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("DeviceCleanupId"));
+
+                    b.Property<int>("DeviceId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("FinishedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Folders")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(400)
+                        .HasColumnType("nvarchar(400)");
+
+                    b.Property<int>("OffboardingId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("RemovedVariables")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Status")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.HasKey("DeviceCleanupId");
+
+                    b.HasIndex("DeviceId");
+
+                    b.HasIndex("OffboardingId");
+
+                    b.ToTable("DeviceCleanups");
                 });
 
             modelBuilder.Entity("DeveloperOnboarding.Api.Entities.EmailNotification", b =>
@@ -454,6 +510,38 @@ namespace DeveloperOnboarding.Api.Data.Migrations
                     b.HasIndex("ScanId");
 
                     b.ToTable("InstalledSoftware");
+                });
+
+            modelBuilder.Entity("DeveloperOnboarding.Api.Entities.Offboarding", b =>
+                {
+                    b.Property<int>("OffboardingId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("OffboardingId"));
+
+                    b.Property<int>("DeveloperId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("SecretsRotatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("SecretsRotatedBy")
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.Property<string>("SecretsToRotate")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime>("StartedAt")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("OffboardingId");
+
+                    b.HasIndex("DeveloperId");
+
+                    b.ToTable("Offboardings");
                 });
 
             modelBuilder.Entity("DeveloperOnboarding.Api.Entities.OnboardingTask", b =>
@@ -1141,6 +1229,25 @@ namespace DeveloperOnboarding.Api.Data.Migrations
                     b.Navigation("Developer");
                 });
 
+            modelBuilder.Entity("DeveloperOnboarding.Api.Entities.DeviceCleanup", b =>
+                {
+                    b.HasOne("DeveloperOnboarding.Api.Entities.Device", "Device")
+                        .WithMany()
+                        .HasForeignKey("DeviceId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("DeveloperOnboarding.Api.Entities.Offboarding", "Offboarding")
+                        .WithMany("Cleanups")
+                        .HasForeignKey("OffboardingId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Device");
+
+                    b.Navigation("Offboarding");
+                });
+
             modelBuilder.Entity("DeveloperOnboarding.Api.Entities.EnvironmentScan", b =>
                 {
                     b.HasOne("DeveloperOnboarding.Api.Entities.Device", "Device")
@@ -1172,6 +1279,17 @@ namespace DeveloperOnboarding.Api.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("Scan");
+                });
+
+            modelBuilder.Entity("DeveloperOnboarding.Api.Entities.Offboarding", b =>
+                {
+                    b.HasOne("DeveloperOnboarding.Api.Entities.Developer", "Developer")
+                        .WithMany()
+                        .HasForeignKey("DeveloperId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Developer");
                 });
 
             modelBuilder.Entity("DeveloperOnboarding.Api.Entities.OnboardingTask", b =>
@@ -1324,6 +1442,11 @@ namespace DeveloperOnboarding.Api.Data.Migrations
             modelBuilder.Entity("DeveloperOnboarding.Api.Entities.EnvironmentScan", b =>
                 {
                     b.Navigation("InstalledSoftware");
+                });
+
+            modelBuilder.Entity("DeveloperOnboarding.Api.Entities.Offboarding", b =>
+                {
+                    b.Navigation("Cleanups");
                 });
 
             modelBuilder.Entity("DeveloperOnboarding.Api.Entities.OnboardingTask", b =>

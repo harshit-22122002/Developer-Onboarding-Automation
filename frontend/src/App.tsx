@@ -20,6 +20,7 @@ import EmailsPage from './pages/EmailsPage'
 import EnvironmentPage from './pages/EnvironmentPage'
 import HistoryPage from './pages/HistoryPage'
 import LoginPage from './pages/LoginPage'
+import MonitoringPage from './pages/MonitoringPage'
 import MyProjectsPage from './pages/MyProjectsPage'
 import NotFoundPage from './pages/NotFoundPage'
 import ProjectDetailPage from './pages/ProjectDetailPage'
@@ -50,6 +51,7 @@ const LINK_ROUTES: RouteEntry[] = [
 const ROLE_ROUTES: Record<Role, RouteEntry[]> = {
   Admin: [
     ['/admin', AdminDashboard],
+    ['/admin/monitoring', MonitoringPage],
     ['/admin/developers', DevelopersPage],
     ['/admin/projects', ProjectsPage],
     ['/admin/projects/:id', ProjectDetailPage],

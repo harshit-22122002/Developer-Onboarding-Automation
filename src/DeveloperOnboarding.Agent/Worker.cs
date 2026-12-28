@@ -21,6 +21,8 @@ public class Worker : BackgroundService
     private readonly ILogger<Worker> _logger;
     private volatile bool _scanRequested = true;
     private bool _resumed;
+    private readonly SemaphoreSlim _cleanupGate = new(1, 1);
+    private bool _cleanedUp;
 
     public Worker(BackendClient backend, EnvironmentScanner scanner, AutomationExecutor executor, ResultReporter reporter,
         DeviceCredentialStore store, IHostApplicationLifetime lifetime, IOptions<AgentOptions> options, ILogger<Worker> logger)
@@ -114,6 +116,44 @@ public class Worker : BackgroundService
         }
     }
 
+    /// <summary>Removes project secrets when the developer was offboarded. False when the server should be asked again.</summary>
+    private async Task<bool> CleanUpOnceAsync(CancellationToken cancellationToken)
+    {
+        await _cleanupGate.WaitAsync(CancellationToken.None);
+        try
+        {
+            if (_cleanedUp)
+            {
+                return true;
+            }
+
+            try
+            {
+                var request = await _backend.GetCleanupAsync(cancellationToken);
+                var result = _executor.CleanUp(request.Folders ?? new());
+                await _backend.FinishCleanupAsync(result, cancellationToken);
+                _logger.LogWarning("Offboarding removed {Count} project variables from this computer.", result.RemovedVariables);
+            }
+            catch (BackendException ex) when (ex.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.NotFound)
+            {
+                // Nothing to clean up.
+            }
+
+            _cleanedUp = true;
+            return true;
+        }
+        catch (Exception ex) when (ex is BackendException or HttpRequestException or OperationCanceledException)
+        {
+            _logger.LogWarning("Offboarding cleanup could not be checked, retrying: {Message}", ex.Message);
+            await Task.Delay(TimeSpan.FromSeconds(Math.Max(1, _options.HeartbeatSeconds)), CancellationToken.None);
+            return false;
+        }
+        finally
+        {
+            _cleanupGate.Release();
+        }
+    }
+
     private async Task RepeatAsync(Func<CancellationToken, Task> action, int seconds, CancellationToken stoppingToken)
     {
         while (!stoppingToken.IsCancellationRequested)
@@ -124,6 +164,11 @@ public class Worker : BackgroundService
             }
             catch (BackendException ex) when (ex.StatusCode == HttpStatusCode.Unauthorized)
             {
+                if (!await CleanUpOnceAsync(stoppingToken))
+                {
+                    continue;
+                }
+
                 _logger.LogError("This device is no longer authorised. Generate a new pairing code and run the agent with --pair CODE.");
                 _store.Delete();
                 _reporter.Clear();

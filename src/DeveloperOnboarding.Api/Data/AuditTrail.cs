@@ -44,6 +44,8 @@ public static class AuditTrail
             [nameof(TemplateRequirement.RequiredVersion), nameof(TemplateRequirement.VersionRule)]),
         [typeof(EnvironmentVariable)] = new("Environment variable", item => ((EnvironmentVariable)item).Name,
             [nameof(EnvironmentVariable.Name), nameof(EnvironmentVariable.ProtectedValue)], [nameof(EnvironmentVariable.ProtectedValue)]),
+        [typeof(Offboarding)] = new("Offboarding", item => $"Developer {((Offboarding)item).DeveloperId}",
+            [nameof(Offboarding.SecretsRotatedAt), nameof(Offboarding.SecretsRotatedBy)]),
         [typeof(Device)] = new("Device", item => ((Device)item).MachineName,
             [nameof(Device.MachineName), nameof(Device.RevokedAt)])
     };

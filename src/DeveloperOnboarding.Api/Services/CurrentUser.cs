@@ -21,6 +21,8 @@ public class CurrentUser
 
     public int UserId => int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : 0;
 
+    public string Email => User.FindFirstValue(ClaimTypes.Email) ?? string.Empty;
+
     public bool IsAdmin => User.IsInRole(RoleNames.Admin);
 
     public async Task<int?> GetDeveloperIdAsync()

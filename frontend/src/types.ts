@@ -126,6 +126,55 @@ export interface ApplyTemplateResult {
   skipped: string[]
 }
 
+export interface DeviceCleanup {
+  deviceId: number
+  machineName: string
+  status: string
+  removedVariables: number
+  note: string | null
+  finishedAt: string | null
+}
+
+export interface Offboarding {
+  offboardingId: number
+  developerId: number
+  developerName: string
+  developerEmail: string
+  startedAt: string
+  secretsToRotate: string[]
+  secretsRotatedAt: string | null
+  secretsRotatedBy: string | null
+  cleanups: DeviceCleanup[]
+}
+
+export interface Compliance {
+  deviceId: number
+  machineName: string
+  developerId: number
+  developerName: string
+  developerEmail: string
+  checkedAt: string | null
+  issues: string[]
+}
+
+export interface Overdue {
+  developerId: number
+  developerName: string
+  developerEmail: string
+  onboardingStatus: string
+  dueAt: string
+  reminders: number
+  lastReminderAt: string | null
+}
+
+export interface Monitoring {
+  complianceIntervalHours: number
+  overdueAfterDays: number
+  compliance: Compliance[]
+  overdue: Overdue[]
+  offboardings: Offboarding[]
+}
+
 export interface AssignedDeveloper {
   developerId: number
   fullName: string

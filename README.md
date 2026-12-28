@@ -130,6 +130,14 @@ Mark a repository as **Private** to add Git setup to the plan. The agent fills i
 
 Administrators create reusable sets of requirements on the **Templates** page or with **Save as template** on a project. A template can be chosen when creating a project or applied to an existing one. Requirements a project already has for the same software are kept, and later template edits do not change projects.
 
+## Monitoring and offboarding
+
+The **Monitoring** page shows compliance, overdue onboarding and offboarding. These checks are configured under `Monitoring`.
+
+- Online computers are rescanned every `ComplianceIntervalHours` (24). A computer that no longer meets the requirements of a finished project is flagged, and the developer and administrators are emailed.
+- Onboarding is overdue `OverdueAfterDays` (7) after the start date. The developer gets up to `MaxReminders` (3) reminders, `ReminderEveryDays` (3) apart.
+- Deactivating a developer who received environment variables queues cleanup on their computers. The Local Agent removes the `.env` values it wrote when it next connects, and administrators are reminded to rotate those shared secrets.
+
 ## Safety model
 
 - Executable tasks come only from the backend's comparison of a scan with project requirements. Gemini writes explanations; it cannot add tasks or change parameters.
@@ -146,6 +154,7 @@ Administrators create reusable sets of requirements on the **Templates** page or
 - Replacing a newer Node.js with an older one (for example 22 to 20) is not automated: its installer refuses. The plan says so and the task fails with that reason; uninstall the newer version first.
 - Python versions are installed side by side and found through the `py` launcher.
 - The installed agent is updated by running a newer installer.
+- Offboarding cleanup needs the computer to come online again, and it cannot reach a computer that was disconnected before the developer was deactivated. Cloned source code stays on the computer.
 - The supported version range of each tool is listed in `SoftwareCatalog` and needs updating as new major versions are released.
 
 ## Tests

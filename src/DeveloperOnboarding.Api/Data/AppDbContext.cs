@@ -36,6 +36,8 @@ public class AppDbContext : DbContext
     }
 
     public DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
+    public DbSet<Offboarding> Offboardings => Set<Offboarding>();
+    public DbSet<DeviceCleanup> DeviceCleanups => Set<DeviceCleanup>();
 
     public DbSet<Role> Roles => Set<Role>();
     public DbSet<User> Users => Set<User>();
@@ -150,6 +152,22 @@ public class AppDbContext : DbContext
             entity.Property(item => item.ApprovedSource).HasMaxLength(200);
             entity.Property(item => item.Revision).IsConcurrencyToken();
             entity.HasIndex(item => new { item.ProjectId, item.SoftwareKey }).IsUnique();
+        });
+
+        model.Entity<Offboarding>(entity =>
+        {
+            entity.HasKey(item => item.OffboardingId);
+            entity.Property(item => item.SecretsRotatedBy).HasMaxLength(256);
+            entity.HasOne(item => item.Developer).WithMany().HasForeignKey(item => item.DeveloperId);
+        });
+
+        model.Entity<DeviceCleanup>(entity =>
+        {
+            entity.HasKey(item => item.DeviceCleanupId);
+            entity.Property(item => item.Status).HasMaxLength(20).IsConcurrencyToken();
+            entity.Property(item => item.Note).HasMaxLength(400);
+            entity.HasOne(item => item.Offboarding).WithMany(offboarding => offboarding.Cleanups).HasForeignKey(item => item.OffboardingId);
+            entity.HasOne(item => item.Device).WithMany().HasForeignKey(item => item.DeviceId).OnDelete(DeleteBehavior.NoAction);
         });
 
         model.Entity<SetupTemplate>(entity =>

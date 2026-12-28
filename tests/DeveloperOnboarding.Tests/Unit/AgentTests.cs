@@ -369,6 +369,30 @@ public class AgentTests
     }
 
     [Fact]
+    public async Task Offboarding_removes_only_the_values_the_agent_wrote()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"doa-{Guid.NewGuid():N}");
+        try
+        {
+            var executor = Executor(new FakeScripts(), new FakeDetector(), workspace: root);
+            var task = Task(TaskActions.WriteEnvFile, project: "shop") with { EnvironmentVariables = new() { new("API_KEY", "1") } };
+            Assert.Equal(TaskStates.Completed, (await executor.ExecuteAsync(task, default)).Status);
+            var envPath = Path.Combine(root, "shop", ".env");
+            File.WriteAllLines(envPath, new[] { "API_KEY=edited", "MINE=yes" });
+
+            var result = executor.CleanUp(new[] { new CleanupFolder("shop", null), new CleanupFolder("missing", "web") });
+
+            Assert.Equal(new CleanupResult(true, 1, null), result);
+            Assert.Equal(new[] { "MINE=yes" }, File.ReadAllLines(envPath));
+            Assert.False(executor.CleanUp(new[] { new CleanupFolder("..", null) }).Succeeded);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task Git_setup_tasks_need_valid_input_and_run_their_scripts()
     {
         var identity = Task(TaskActions.SetGitIdentity) with { GitName = "Asha Rao", GitEmail = "asha@company.test" };
