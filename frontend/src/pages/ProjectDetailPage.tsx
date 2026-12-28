@@ -17,6 +17,7 @@ interface SectionProps {
   action: Action
   /** Runs a change, reloads the project when it succeeds, and resolves to true on success. */
   mutate: (work: () => Promise<unknown>, message: string) => Promise<boolean>
+  saved: (message: string) => void
   reload: () => void
 }
 
@@ -53,6 +54,10 @@ export default function ProjectDetailPage() {
       if (result) project.reload()
       return Boolean(result)
     },
+    saved: (message) => {
+      action.succeed(message)
+      project.reload()
+    },
   }
 
   function show(next: Tab) {
@@ -86,14 +91,14 @@ export default function ProjectDetailPage() {
       {data && catalog.data ? (
         <>
           <Warnings title="Software conflicts for assigned developers" items={data.warnings} />
-          <div className="tabs" role="tablist" aria-label="Project sections">
+          <div className="tabs" aria-label="Project sections">
             {tabs.map(([key, label, count]) => (
-              <button key={key} type="button" role="tab" aria-selected={key === tab} onClick={() => show(key)}>
+              <button key={key} type="button" aria-current={key === tab ? 'page' : undefined} onClick={() => show(key)}>
                 {label}{count ? <em>{count}</em> : null}
               </button>
             ))}
           </div>
-          <div role="tabpanel" className="stack">
+          <div className="stack">
             {tab === 'software' ? <Requirements {...section} items={data.requirements} catalog={catalog.data} /> : null}
             {tab === 'repositories' ? <Repositories {...section} items={data.repositories} catalog={catalog.data} projectFolder={data.folderName} /> : null}
             {tab === 'environment' ? <EnvironmentVariables {...section} items={data.environmentVariables} hasRepositories={data.repositories.length > 0} /> : null}
@@ -101,7 +106,7 @@ export default function ProjectDetailPage() {
             {tab === 'settings' ? (
               <>
                 <ProjectForm key={`${data.projectId}-${data.revision}`} project={data} onReload={project.reload}
-                  onSaved={() => section.mutate(async () => undefined, 'Project saved.')} />
+                  onSaved={() => section.saved('Project saved.')} />
                 <Panel className="danger-zone">
                   <div className="between">
                     <div>
@@ -146,7 +151,7 @@ function useEditorForm<K extends string>(section: SectionProps, initial: Record<
   async function save(work: () => Promise<unknown>, message: string) {
     if (await action.run(work)) {
       onClose()
-      section.mutate(async () => undefined, message)
+      section.saved(message)
     }
   }
 
@@ -431,7 +436,7 @@ function VariableDrawer({ section, item, items, onClose }: EditorProps<Environme
     <Drawer {...drawer} title={item ? 'Edit environment variable' : 'Add environment variable'} submitLabel="Save variable" onSubmit={submit} hideError={validation.showsServerError}>
       <TextField label="Name" className="mono" binding={validation.field('name')} counter={100} placeholder="API_URL" autoComplete="off" spellCheck={false}
         hint="Letters, digits and underscores." />
-      <TextField label="Value" className="mono" binding={validation.field('value')} counter={2000} spellCheck={false} autoComplete="off" />
+      <TextField label="Value" className="mono" binding={validation.field('value')} type="password" counter={2000} spellCheck={false} autoComplete="off" />
     </Drawer>
   )
 }

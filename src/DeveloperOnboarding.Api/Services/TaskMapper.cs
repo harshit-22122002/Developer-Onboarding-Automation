@@ -28,13 +28,26 @@ public static class TaskMapper
         // Verification is read-only, so it still runs after a prerequisite was rejected or failed.
         var blocking = task.ActionType == TaskActions.VerifyEnvironment
             ? new[] { TaskStates.AwaitingApproval, TaskStates.Approved, TaskStates.Running }
-            : new[] { TaskStates.AwaitingApproval, TaskStates.Approved, TaskStates.Running, TaskStates.Failed, TaskStates.Rejected };
+            : new[] { TaskStates.AwaitingApproval, TaskStates.Approved, TaskStates.Running, TaskStates.Failed, TaskStates.Rejected, TaskStates.Skipped };
 
         var blocker = planTasks
             .Where(item => dependencies.Contains(item.Sequence) && blocking.Contains(item.Status))
             .OrderBy(item => item.Sequence)
             .FirstOrDefault();
         return blocker is null ? null : $"Waiting for \"{blocker.Title}\" ({blocker.Status}).";
+    }
+
+    /// <summary>Skips waiting tasks that cannot run because a prerequisite was skipped.</summary>
+    public static void SkipDependents(OnboardingTask task, IEnumerable<OnboardingTask> planTasks)
+    {
+        foreach (var dependent in planTasks.Where(other =>
+            other.ActionType != TaskActions.VerifyEnvironment
+            && other.Status is TaskStates.AwaitingApproval or TaskStates.Approved
+            && other.DependsOn.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(int.Parse).Contains(task.Sequence)))
+        {
+            dependent.Status = TaskStates.Skipped;
+            SkipDependents(dependent, planTasks);
+        }
     }
 
     public static TaskDto ToDto(OnboardingTask task, AIPlan plan) =>

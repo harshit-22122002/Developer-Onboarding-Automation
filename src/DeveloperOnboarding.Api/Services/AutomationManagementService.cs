@@ -19,6 +19,7 @@ public class AutomationManagementService
     private readonly IRepository<Project> _projects;
     private readonly IRepository<SoftwareRequirement> _requirements;
     private readonly IRepository<TaskExecutionLog> _logs;
+    private readonly IUnitOfWork _unitOfWork;
     private readonly OnboardingProgressService _progress;
     private readonly ILogger<AutomationManagementService> _logger;
     private readonly EnvironmentVariableService _environmentVariables;
@@ -31,6 +32,7 @@ public class AutomationManagementService
         IRepository<Project> projects,
         IRepository<SoftwareRequirement> requirements,
         IRepository<TaskExecutionLog> logs,
+        IUnitOfWork unitOfWork,
         OnboardingProgressService progress,
         ILogger<AutomationManagementService> logger,
         EnvironmentVariableService environmentVariables,
@@ -45,6 +47,7 @@ public class AutomationManagementService
         _projects = projects;
         _requirements = requirements;
         _logs = logs;
+        _unitOfWork = unitOfWork;
         _progress = progress;
         _logger = logger;
     }
@@ -114,7 +117,7 @@ public class AutomationManagementService
     public async Task SubmitResultAsync(int deviceId, int taskId, TaskResultRequest request)
     {
         var task = await _tasks.Query()
-            .Include(item => item.Plan)
+            .Include(item => item.Plan).ThenInclude(item => item.Tasks)
             .FirstOrDefaultAsync(item => item.TaskId == taskId && item.Plan.Scan.DeviceId == deviceId)
             ?? throw AppException.NotFound("Task was not found for this device.");
 
@@ -150,6 +153,11 @@ public class AutomationManagementService
         task.StatusNote = status == TaskStates.Failed && task.ActionType == TaskActions.WriteEnvFile && request.ExitCode == EnvConflict.ExitCode
             ? EnvConflict.Note
             : null;
+        if (status == TaskStates.Skipped)
+        {
+            TaskMapper.SkipDependents(task, task.Plan.Tasks);
+        }
+
         if (status == TaskStates.Completed && task.ActionType is TaskActions.InstallSoftware or TaskActions.UpdateSoftware)
         {
             await RerunVerificationAsync(task);
@@ -170,7 +178,7 @@ public class AutomationManagementService
             await _notifications.TaskFailedAsync(task);
         }
 
-        await _logs.SaveAsync();
+        await _unitOfWork.SaveChangesAsync();
         await _progress.RefreshAsync(task.Plan.DeveloperId);
         _logger.LogInformation("Task {TaskId} finished as {Status} on device {DeviceId}", taskId, status, deviceId);
     }

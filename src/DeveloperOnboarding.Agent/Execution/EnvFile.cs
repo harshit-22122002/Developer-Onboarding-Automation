@@ -59,17 +59,16 @@ public static class EnvFile
         var written = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var lines = new List<string>();
 
-        foreach (var line in existing)
+        foreach (var entry in ReadEntries(existing))
         {
-            var match = Entry.Match(line);
-            if (!match.Success)
+            if (entry.Name is null)
             {
-                lines.Add(line);
+                lines.AddRange(entry.Lines);
                 continue;
             }
 
-            var name = match.Groups[1].Value;
-            var local = ParseValue(match.Groups[2].Value);
+            var name = entry.Name;
+            var local = ParseValue(ValueText(entry.Lines));
             var untouched = managed.TryGetValue(name, out var lastWritten) && lastWritten == Hash(local);
 
             if (wanted.TryGetValue(name, out var value))
@@ -79,7 +78,7 @@ public static class EnvFile
                     conflicts.Add(name);
                 }
 
-                // Replace the first occurrence and drop later duplicates of the same variable.
+                // Replace the first occurrence, including a quoted value that spans several lines.
                 if (written.Add(name))
                 {
                     var canonical = variables.First(item => string.Equals(item.Name, name, StringComparison.OrdinalIgnoreCase)).Name;
@@ -93,14 +92,21 @@ public static class EnvFile
             {
                 if (!untouched)
                 {
-                    conflicts.Add(name);
+                    if (!overwrite)
+                    {
+                        conflicts.Add(name);
+                    }
+
+                    // The project no longer has this name, so a local edit is kept and simply unmanaged.
+                    lines.AddRange(entry.Lines);
+                    continue;
                 }
 
                 removed.Add(name);
                 continue;
             }
 
-            lines.Add(line);
+            lines.AddRange(entry.Lines);
         }
 
         if (conflicts.Count > 0 && !overwrite)
@@ -161,33 +167,81 @@ public static class EnvFile
     public static string ParseValue(string raw)
     {
         var value = raw.Trim();
-        if (value.Length >= 2 && value[0] == '\'' && value[^1] == '\'')
+        if (value.Length >= 2 && value[0] is '\'' or '"' or '`' && value[^1] == value[0])
         {
             return value[1..^1];
-        }
-
-        if (value.Length >= 2 && value[0] == '"' && value[^1] == '"')
-        {
-            return Regex.Replace(value[1..^1], @"\\([\\""])", "$1");
         }
 
         var comment = Regex.Match(value, @"\s+#");
         return comment.Success ? value[..comment.Index] : value;
     }
 
-    private static string Format(string name, string value)
+    internal static string Format(string name, string value)
     {
         if (PlainValue.IsMatch(value))
         {
             return $"{name}={value}";
         }
 
+        // Most .env readers do not unescape \\ or \" inside quotes, so pick a quote the value does not contain.
         if (!value.Contains('\''))
         {
             return $"{name}='{value}'";
         }
 
-        return $"{name}=\"{value.Replace("\\", "\\\\").Replace("\"", "\\\"")}\"";
+        if (!value.Contains('"'))
+        {
+            return $"{name}=\"{value}\"";
+        }
+
+        if (!value.Contains('`'))
+        {
+            return $"{name}=`{value}`";
+        }
+
+        throw new InvalidOperationException($"{name} contains quotes that cannot be written safely to a .env file.");
+    }
+
+    private static List<EnvEntry> ReadEntries(string[] source)
+    {
+        var entries = new List<EnvEntry>();
+        for (var index = 0; index < source.Length; index++)
+        {
+            var match = Entry.Match(source[index]);
+            if (!match.Success)
+            {
+                entries.Add(new EnvEntry(null, [source[index]]));
+                continue;
+            }
+
+            var lines = new List<string> { source[index] };
+            var rest = match.Groups[2].Value.TrimStart();
+            if (rest.Length > 0 && rest[0] is '\'' or '"' or '`')
+            {
+                var quote = rest[0];
+                while (!ClosesQuote(string.Join('\n', lines), quote) && index + 1 < source.Length)
+                {
+                    index++;
+                    lines.Add(source[index]);
+                }
+            }
+
+            entries.Add(new EnvEntry(match.Groups[1].Value, lines));
+        }
+
+        return entries;
+    }
+
+    private static string ValueText(List<string> lines)
+    {
+        var first = Entry.Match(lines[0]);
+        return lines.Count == 1 ? first.Groups[2].Value : first.Groups[2].Value + '\n' + string.Join('\n', lines.Skip(1));
+    }
+
+    private static bool ClosesQuote(string text, char quote)
+    {
+        var start = text.IndexOf(quote);
+        return start >= 0 && text.IndexOf(quote, start + 1) >= 0;
     }
 
     /// <summary>Keeps a newly created .env out of commits without changing the repository's .gitignore.</summary>
@@ -231,4 +285,6 @@ public static class EnvFile
             throw new InvalidOperationException($"{path} is a link and will not be used.");
         }
     }
+
+    private sealed record EnvEntry(string? Name, List<string> Lines);
 }

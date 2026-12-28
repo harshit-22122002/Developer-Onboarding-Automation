@@ -146,7 +146,7 @@ The API package includes the React app, so one site serves both. Development set
 | `Seed__AdminEmail`, `Seed__AdminPassword` | First start only. The password must satisfy the password rule. |
 | `Registration__AllowedEmailDomains__0` | Company domain allowed to self-register, for example `yourcompany.com`. Empty disables self-registration. The address is not verified. |
 | `Gemini__ApiKey` | Optional. |
-| `DataProtection__KeysPath` | Persistent, private folder for the keys that encrypt project environment variables. Without it the keys live in the service account's profile. If they are lost, the values must be entered again. |
+| `DataProtection__KeysPath` | Persistent, private folder for the keys that encrypt project environment variables. The keys are protected with Windows DPAPI for the account that runs the API. Without this setting the keys live in that account's profile. If they are lost, the values must be entered again. |
 | `ForwardedHeaders__KnownProxies__0` | IP address of a reverse proxy that is not on the same machine. |
 | `Cors__Origins__0` | Only if the website is hosted on a different origin. |
 | `Onboarding__MaxFailedLogins`, `Onboarding__LockoutMinutes` | Account lockout. Default 5 attempts and 15 minutes. |
@@ -154,7 +154,7 @@ The API package includes the React app, so one site serves both. Development set
 | `Onboarding__ScanRequestTimeoutMinutes` | When an unanswered scan request expires. Default 5. |
 | `RateLimiting__AnalysisPermitsPerMinute` | AI requests per user per minute. Default 30. |
 | `Email__AppUrl` | Public dashboard address used for links in emails. |
-| `Email__MailerUrl`, `Email__MailerToken` | Address of the mailer and its shared token (32 characters or more). Run `npm start` in `mailer` with SMTP settings and the same value as `MAILER_TOKEN`. Emails stay queued until these are set. |
+| `Email__MailerUrl`, `Email__MailerToken` | Address of the mailer and its shared token (32 characters or more). Use HTTPS unless the mailer is on this computer. Run `npm start` in `mailer` with SMTP settings and the same value as `MAILER_TOKEN`. Emails stay queued until these are set. |
 | `Email__Enabled` | Set to `false` to turn notifications off. |
 
 Demo accounts and projects are seeded only in Development. Serve everything over HTTPS, either at the reverse proxy or with a Kestrel certificate. `GET /api/health` returns 503 when the database is unreachable. Set `Agent:ServerUrl` in the agent's `appsettings.json` to the HTTPS address.

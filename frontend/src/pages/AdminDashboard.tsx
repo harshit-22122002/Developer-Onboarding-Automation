@@ -13,7 +13,8 @@ export default function AdminDashboard() {
   const failed = useApi<Task[]>(data?.failedTasks ? '/api/tasks?status=Failed' : null, 15000)
   const unassigned = data?.onboarding.filter((item) => item.projects.length === 0) ?? []
   const failures = data?.failedTasks ? failed.data ?? [] : []
-  const attention = failures.length + unassigned.length
+  const failuresPending = Boolean(data?.failedTasks) && !failed.data && !failed.error
+  const attention = (data?.failedTasks ?? 0) + unassigned.length
 
   return (
     <Page
@@ -69,7 +70,7 @@ export default function AdminDashboard() {
             </div>
             <div className="stack">
               <Panel title="Needs your attention" actions={attention ? <span className="badge bad">{attention}</span> : null}>
-                {attention === 0 ? <p className="muted">Everything looks good.</p> : (
+                {failuresPending ? <p className="muted">Loading failed tasks...</p> : attention === 0 ? <p className="muted">Everything looks good.</p> : (
                   <div className="stack">
                     {failures.slice(0, 4).map((task) => (
                       <div className="attention" key={`t${task.taskId}`}>

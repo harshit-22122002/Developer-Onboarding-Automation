@@ -4,6 +4,7 @@ using DeveloperOnboarding.Api.Entities;
 using DeveloperOnboarding.Api.Repositories;
 using DeveloperOnboarding.Shared;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace DeveloperOnboarding.Api.Services;
 
@@ -14,19 +15,22 @@ public class RequirementService
     private readonly IRepository<AIPlan> _plans;
     private readonly ProjectService _projects;
     private readonly ProjectChangeService _changes;
+    private readonly OnboardingPolicy _policy;
 
     public RequirementService(
         IRepository<SoftwareRequirement> requirements,
         IRepository<OnboardingTask> tasks,
         IRepository<AIPlan> plans,
         ProjectService projects,
-        ProjectChangeService changes)
+        ProjectChangeService changes,
+        IOptions<OnboardingPolicy> policy)
     {
         _requirements = requirements;
         _tasks = tasks;
         _plans = plans;
         _projects = projects;
         _changes = changes;
+        _policy = policy.Value;
     }
 
     public static RequirementDto ToDto(SoftwareRequirement item) =>
@@ -134,6 +138,12 @@ public class RequirementService
             task.ParametersHash = PlanBuilder.HashParameters(task);
             if (satisfiedBy is not null)
             {
+                if (DateTime.UtcNow - plan.Scan.ScannedAt > _policy.ScanMaxAge)
+                {
+                    plan.OutdatedReason = $"{requirement.SoftwareName} cannot be confirmed from a scan older than {_policy.ScanMaxAge.TotalHours:0} hours.";
+                    continue;
+                }
+
                 task.Status = TaskStates.Completed;
                 task.CompletedAt = DateTime.UtcNow;
                 task.StatusNote = $"Already met: {requirement.SoftwareName} {satisfiedBy} is installed.";
@@ -155,9 +165,15 @@ public class RequirementService
                 && (item.SoftwareKey == requirement.SoftwareKey || item.SettingKey == requirement.SoftwareKey)
                 && (item.Status == TaskStates.AwaitingApproval || item.Status == TaskStates.Approved))
             .ToListAsync();
-        tasks.ForEach(task => task.Skip("The requirement was removed."));
+        foreach (var task in tasks)
+        {
+            task.Skip("The requirement was removed.");
+            var planTasks = await _tasks.Query().Where(item => item.PlanId == task.PlanId).ToListAsync();
+            TaskMapper.SkipDependents(task, planTasks);
+        }
 
         _requirements.Remove(requirement);
+        await _changes.MarkOutdatedAsync(requirement.ProjectId, $"{requirement.SoftwareName} was removed from the project requirements.");
         await _requirements.SaveAsync();
         await _changes.RefreshProgressAsync(requirement.ProjectId);
     }

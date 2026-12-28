@@ -152,7 +152,7 @@ function Search({ isAdmin }: { isAdmin: boolean }) {
         onKeyDown={(event) => { if (event.key === 'Escape') reset() }}
       />
       {open && term ? (
-        <div className="search-results">
+        <div className="search-results" onMouseDown={(event) => event.preventDefault()}>
           {results.map((item) => (
             <Link key={item.key} to={item.to} onClick={reset}>{item.title}<small>{item.detail}</small></Link>
           ))}
