@@ -44,7 +44,7 @@ public static class DeveloperProfile
 
         if (request.EmploymentType?.Trim() is { } type)
         {
-            developer.EmploymentType = ValidateEmploymentType(type);
+            developer.EmploymentType = creating || type != developer.EmploymentType ? ValidateEmploymentType(type) : type;
         }
 
         if (request.StartDate?.Trim() is { } start)
@@ -57,7 +57,18 @@ public static class DeveloperProfile
         developer.Team = AssignText(developer.Team, request.Team, "team", "Team", creating, meaningful: true);
         developer.Location = AssignText(developer.Location, request.Location, "location", "Location", creating, meaningful: true);
         developer.ManagerName = AssignText(developer.ManagerName, request.ManagerName, "managerName", "Manager name", creating, meaningful: false);
-        developer.ManagerEmail = request.ManagerEmail?.Trim().ToLowerInvariant() ?? developer.ManagerEmail;
+        if (request.ManagerEmail?.Trim() is { } managerEmail)
+        {
+            managerEmail = managerEmail.ToLowerInvariant();
+            if (managerEmail.Length > 0 && (creating || managerEmail != developer.ManagerEmail)
+                && !ValidEmailAttribute.IsValidAddress(managerEmail))
+            {
+                throw AppException.Invalid("managerEmail", "Enter a valid email address, such as name@company.com.");
+            }
+
+            developer.ManagerEmail = managerEmail;
+        }
+
         if (developer.ManagerEmail == email)
         {
             throw AppException.Invalid("managerEmail", "The manager's email must be different from the developer's email.");

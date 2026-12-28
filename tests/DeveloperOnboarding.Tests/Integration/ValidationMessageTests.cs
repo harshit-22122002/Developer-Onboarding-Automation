@@ -81,17 +81,20 @@ public class ValidationMessageTests(ApiFactory factory) : IntegrationTest(factor
         var created = (await (await admin.PostAsJsonAsync("/api/developers", ApiFactory.NewDeveloper(email))).Content.ReadFromJsonAsync<DeveloperDto>())!;
         await DatabaseAsync(async db =>
         {
-            var developer = await db.Developers.SingleAsync(item => item.DeveloperId == created.DeveloperId);
+            var developer = await db.Developers.Include(item => item.User).SingleAsync(item => item.DeveloperId == created.DeveloperId);
             developer.FullName = "Asha Rao (Contractor)";
             developer.JobTitle = "Engineer, Sr.";
             developer.PhoneNumber = "ext. 12";
+            developer.EmploymentType = "Contractor";
+            developer.ManagerEmail = "manager@localhost";
+            developer.User.Email = "asha@localhost";
             await db.SaveChangesAsync();
         });
 
         var saved = await admin.PutAsJsonAsync($"/api/developers/{created.DeveloperId}", new
         {
-            email, created.EmployeeCode, fullName = "Asha Rao (Contractor)", jobTitle = "Engineer, Sr.",
-            phoneNumber = "ext. 12", isActive = false
+            email = "asha@localhost", created.EmployeeCode, fullName = "Asha Rao (Contractor)", jobTitle = "Engineer, Sr.",
+            phoneNumber = "ext. 12", employmentType = "Contractor", managerEmail = "manager@localhost", isActive = false
         });
         saved.EnsureSuccessStatusCode();
         var updated = (await saved.Content.ReadFromJsonAsync<DeveloperDto>())!;
