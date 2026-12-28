@@ -1,3 +1,5 @@
+using DeveloperOnboarding.Api.Common;
+using DeveloperOnboarding.Api.DTOs;
 using DeveloperOnboarding.Api.Entities;
 using DeveloperOnboarding.Api.Services;
 using DeveloperOnboarding.Api.Services.AI;
@@ -179,6 +181,26 @@ public class RulesTests
 
         Assert.Equal("3.12", install.TargetVersion);
         Assert.Equal(VersionRules.Exact, install.VersionRule);
+    }
+
+    [Fact]
+    public void Requirement_rules_refresh_the_approved_source_from_the_catalog()
+    {
+        var requirement = new ProjectRequirement();
+        RequirementRules.Apply(requirement, new SaveRequirementRequest
+        {
+            SoftwareKey = SoftwareCatalog.NodeJs,
+            RequiredVersion = "20.x",
+            VersionRule = VersionRules.Exact
+        });
+
+        Assert.Equal(SoftwareCatalog.FindSoftware(SoftwareCatalog.NodeJs)!.ApprovedSource, requirement.ApprovedSource);
+        Assert.Throws<AppException>(() =>
+            RequirementRules.Apply(new ProjectRequirement(), new SaveRequirementRequest
+            {
+                SoftwareKey = "removed-tool",
+                VersionRule = VersionRules.Latest
+            }));
     }
 
     [Fact]

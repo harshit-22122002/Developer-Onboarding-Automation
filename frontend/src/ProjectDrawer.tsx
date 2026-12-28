@@ -40,6 +40,7 @@ function useProjectForm(project: ProjectDetail | undefined, onSaved: (projectId:
 
   async function submit() {
     if (action.busy || !validation.validate()) return
+    if (!project && templates.data === null) return
     const body = {
       name: form.name.trim(),
       description: form.description.trim(),
@@ -81,7 +82,11 @@ function useProjectForm(project: ProjectDetail | undefined, onSaved: (projectId:
         binding={validation.field('instructions')}
         placeholder="Anything developers should know"
       />
-      {templates.data?.length ? (
+      {project ? null : templates.error ? (
+        <Messages error={templates.error} onRetry={templates.reload} />
+      ) : templates.data === null ? (
+        <p className="muted small">Loading templates...</p>
+      ) : templates.data.length ? (
         <SelectField
           label="Setup template"
           optional

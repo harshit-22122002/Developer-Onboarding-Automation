@@ -64,7 +64,7 @@ public class TemplateService
         var template = await _templates.Query().AsNoTracking().Include(item => item.Requirements)
             .FirstOrDefaultAsync(item => item.SetupTemplateId == templateId)
             ?? throw AppException.Invalid("templateId", "That template no longer exists. Choose another one.");
-        return template.Requirements.Select(item => item.ToProjectRequirement()).ToList();
+        return CopyChecked(template.Requirements, "templateId");
     }
 
     /// <summary>Adds the template's requirements. Requirements the project already has for the same item are kept.</summary>
@@ -74,14 +74,19 @@ public class TemplateService
         var template = await FindAsync(templateId);
         var existing = (await _requirements.Query().Where(item => item.ProjectId == projectId).Select(item => item.SoftwareKey).ToListAsync())
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var added = template.Requirements.Where(item => !existing.Contains(item.SoftwareKey)).ToList();
-        var skipped = template.Requirements.Where(item => existing.Contains(item.SoftwareKey)).Select(item => item.SoftwareName).Order().ToList();
+        var checkedRequirements = CopyChecked(template.Requirements, "templateId");
+        var added = checkedRequirements.Where(item => !existing.Contains(item.SoftwareKey)).ToList();
+        var skipped = checkedRequirements.Where(item => existing.Contains(item.SoftwareKey)).Select(item => item.SoftwareName).Order().ToList();
         if (added.Count == 0)
         {
             return new ApplyTemplateResult(0, skipped);
         }
 
-        added.ForEach(item => _requirements.Add(item.ToProjectRequirement(projectId)));
+        added.ForEach(item =>
+        {
+            item.ProjectId = projectId;
+            _requirements.Add(item);
+        });
         await _changes.MarkOutdatedAsync(projectId, $"Requirements from the {template.Name} template were added.");
         await _requirements.SaveAsync();
         await _changes.RefreshProgressAsync(projectId);
@@ -123,7 +128,9 @@ public class TemplateService
     {
         await _access.RequireAsync(projectId);
         var source = await _requirements.Query().AsNoTracking().Where(item => item.ProjectId == projectId).ToListAsync();
-        return source.Select(TemplateRequirement.From).ToList();
+        return CopyChecked(source.Select(item => TemplateRequirement.From(item)).ToList(), "fromProjectId")
+            .Select(TemplateRequirement.From)
+            .ToList();
     }
 
     private static TemplateRequirement Validate(SaveRequirementRequest? request)
@@ -136,7 +143,7 @@ public class TemplateService
         var requirement = new ProjectRequirement();
         try
         {
-            RequirementService.Apply(requirement, request);
+            RequirementRules.Apply(requirement, request);
         }
         catch (AppException ex)
         {
@@ -144,6 +151,34 @@ public class TemplateService
         }
 
         return TemplateRequirement.From(requirement);
+    }
+
+    /// <summary>Re-checks stored rows against the current catalog and refreshes names and approved sources.</summary>
+    private static List<ProjectRequirement> CopyChecked(IEnumerable<TemplateRequirement> rows, string field)
+    {
+        var copied = new List<ProjectRequirement>();
+        var invalid = new List<string>();
+        foreach (var row in rows)
+        {
+            var requirement = new ProjectRequirement();
+            try
+            {
+                RequirementRules.Apply(requirement, RequirementRules.ToRequest(row.Category, row.SoftwareKey, row.RequiredVersion, row.VersionRule));
+                copied.Add(requirement);
+            }
+            catch (AppException)
+            {
+                invalid.Add($"{row.SoftwareName} {row.RequiredVersion}".Trim());
+            }
+        }
+
+        if (invalid.Count > 0)
+        {
+            throw AppException.Invalid(field,
+                $"These requirements are no longer valid: {string.Join(", ", invalid)}. Update them, then try again.");
+        }
+
+        return copied;
     }
 
     private void ReplaceRequirements(SetupTemplate template, List<TemplateRequirement> next)
