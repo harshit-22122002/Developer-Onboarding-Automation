@@ -69,7 +69,7 @@ public class ProjectService
             project.Requirements.OrderBy(requirement => requirement.SoftwareName).Select(RequirementService.ToDto).ToList(),
             admin ? await LoadDevelopersAsync(projectId) : new List<AssignedDeveloperDto>(),
             project.EnvironmentVariables.OrderBy(variable => variable.Name, StringComparer.Ordinal)
-                .Select(variable => admin ? _environmentVariables.ToDtoWithValue(variable) : EnvironmentVariableService.ToDto(variable))
+                .Select(variable => admin ? _environmentVariables.ToMaskedDto(variable) : EnvironmentVariableService.ToDto(variable))
                 .ToList(),
             project.Revision,
             project.GetWorkspaceFolder(),

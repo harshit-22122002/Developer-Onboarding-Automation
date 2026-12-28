@@ -6,9 +6,36 @@ namespace DeveloperOnboarding.Api.Data;
 
 public class AppDbContext : DbContext
 {
-    public AppDbContext(DbContextOptions<AppDbContext> options) : base(options)
+    private readonly IHttpContextAccessor? _http;
+
+    public AppDbContext(DbContextOptions<AppDbContext> options, IHttpContextAccessor? http = null) : base(options)
     {
+        _http = http;
     }
+
+    public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    {
+        var audit = AuditTrail.Capture(ChangeTracker, _http?.HttpContext);
+        if (audit.Count == 0)
+        {
+            return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+        }
+
+        // The audit entries and the changes they describe are committed together.
+        await using var transaction = Database.CurrentTransaction is null ? await Database.BeginTransactionAsync(cancellationToken) : null;
+        var saved = await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+        AuditTrail.Complete(audit);
+        AuditEntries.AddRange(audit.Select(item => item.Audit));
+        await base.SaveChangesAsync(true, cancellationToken);
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(cancellationToken);
+        }
+
+        return saved;
+    }
+
+    public DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
 
     public DbSet<Role> Roles => Set<Role>();
     public DbSet<User> Users => Set<User>();
@@ -228,6 +255,18 @@ public class AppDbContext : DbContext
             entity.Property(item => item.Status).HasMaxLength(20);
             entity.Property(item => item.LastError).HasMaxLength(400);
             entity.HasIndex(item => new { item.Status, item.NextAttemptAt });
+        });
+
+        model.Entity<AuditEntry>(entity =>
+        {
+            entity.HasKey(item => item.AuditEntryId);
+            entity.Property(item => item.Actor).HasMaxLength(256);
+            entity.Property(item => item.Action).HasMaxLength(20);
+            entity.Property(item => item.EntityType).HasMaxLength(40);
+            entity.Property(item => item.EntityId).HasMaxLength(40);
+            entity.Property(item => item.Target).HasMaxLength(256);
+            entity.Property(item => item.IpAddress).HasMaxLength(64);
+            entity.HasIndex(item => item.OccurredAt);
         });
 
         model.Entity<AccountToken>(entity =>

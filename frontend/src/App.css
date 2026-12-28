@@ -1781,3 +1781,15 @@ dd {
     grid-column: 2;
   }
 }
+
+.audit-filters select,
+.audit-filters input {
+  width: auto;
+  min-width: 200px;
+}
+
+.audit-changes {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}

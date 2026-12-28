@@ -137,6 +137,27 @@ export interface EnvironmentVariable {
   name: string
   value: string | null
   revision: number
+  unreadable: boolean
+}
+
+export interface AuditEntry {
+  auditEntryId: number
+  occurredAt: string
+  actor: string
+  action: string
+  entityType: string
+  entityId: string
+  target: string
+  changes: { field: string; before: string | null; after: string | null }[]
+  ipAddress: string | null
+}
+
+export interface AuditPage {
+  entries: AuditEntry[]
+  total: number
+  page: number
+  pageSize: number
+  entityTypes: string[]
 }
 
 export interface CatalogOption {

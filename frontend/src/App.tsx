@@ -12,6 +12,7 @@ import {
 import AccountPage from './pages/AccountPage'
 import { PASSWORD_CHANGE_PATH } from './session'
 import AdminDashboard from './pages/AdminDashboard'
+import AuditPage from './pages/AuditPage'
 import DeveloperDashboard from './pages/DeveloperDashboard'
 import DevelopersPage from './pages/DevelopersPage'
 import DevicesPage from './pages/DevicesPage'
@@ -55,6 +56,7 @@ const ROLE_ROUTES: Record<Role, RouteEntry[]> = {
     ['/admin/tasks', TasksPage],
     ['/admin/tasks/:id', TaskDetailPage],
     ['/admin/history', HistoryPage],
+    ['/admin/audit', AuditPage],
     ['/admin/emails', EmailsPage],
     ['/admin/account', AccountPage],
   ],

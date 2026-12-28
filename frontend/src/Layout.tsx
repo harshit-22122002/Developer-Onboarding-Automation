@@ -27,6 +27,7 @@ const NAVIGATION: Record<Role, [group: string, items: NavItem[]][]> = {
       [
         ['/admin/tasks', 'Tasks', 'list'],
         ['/admin/history', 'History', 'clock'],
+        ['/admin/audit', 'Audit log', 'shield'],
         ['/admin/emails', 'Emails', 'mail'],
       ],
     ],

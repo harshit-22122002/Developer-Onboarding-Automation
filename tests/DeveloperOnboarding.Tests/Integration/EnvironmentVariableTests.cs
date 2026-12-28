@@ -35,7 +35,9 @@ public class EnvironmentVariableTests(ApiFactory factory) : IntegrationTest(fact
         }
 
         var adminView = (await world.Admin.GetFromJsonAsync<ProjectDetailDto>($"/api/projects/{world.ProjectId}"))!;
-        Assert.Equal(secret, Assert.Single(adminView.EnvironmentVariables).Value);
+        Assert.Null(Assert.Single(adminView.EnvironmentVariables).Value);
+        var revealed = await world.Admin.PostAsync($"/api/environment-variables/{variable.EnvironmentVariableId}/reveal", null);
+        Assert.Equal(secret, (await revealed.Content.ReadFromJsonAsync<EnvironmentVariableDto>())!.Value);
         var developerView = (await world.Developer.GetFromJsonAsync<ProjectDetailDto>($"/api/projects/{world.ProjectId}"))!;
         Assert.Null(Assert.Single(developerView.EnvironmentVariables).Value);
 

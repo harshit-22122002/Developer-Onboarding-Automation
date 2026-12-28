@@ -26,6 +26,9 @@ public class EnvironmentVariablesController : ControllerBase
     public async Task<ActionResult<List<EnvironmentVariableDto>>> Import(int id, ImportEnvironmentVariablesRequest request) =>
         Ok(await _variables.ImportAsync(id, request));
 
+    [HttpPost("environment-variables/{id:int}/reveal")]
+    public async Task<ActionResult<EnvironmentVariableDto>> Reveal(int id) => Ok(await _variables.RevealAsync(id));
+
     [HttpPut("environment-variables/{id:int}")]
     public async Task<ActionResult<EnvironmentVariableDto>> Update(int id, SaveEnvironmentVariableRequest request) =>
         Ok(await _variables.UpdateAsync(id, request));

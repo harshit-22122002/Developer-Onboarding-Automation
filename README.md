@@ -111,7 +111,8 @@ dotnet run --project src/DeveloperOnboarding.Agent -- --Agent:DryRun=false
 - A task runs only after the developer approves its current parameters, and is handed out once.
 - Installers that need administrator rights show their own Windows (UAC) prompt. Approval in the dashboard does not grant administrator access.
 - `InstallDependencies` for npm runs the package install scripts of the assigned repository, so only add repositories you trust.
-- Project environment variables are encrypted in the database and shown only to administrators. After approval the agent writes them to `.env` in each cloned repository, or in the project folder when there is no repository. Their values are kept out of task logs and AI prompts. The agent refuses a `.env` tracked by Git and stops when local values differ, until the developer chooses to use the project's values.
+- The **Audit log** records who created, changed or deleted accounts, developers, projects, repositories, requirements, assignments, devices and environment variables, and who viewed a variable's value. Secret values are never written to it.
+- Project environment variables are encrypted in the database and shown only to administrators who choose to reveal them. After approval the agent writes them to `.env` in each cloned repository, or in the project folder when there is no repository. Their values are kept out of task logs and AI prompts. The agent refuses a `.env` tracked by Git and stops when local values differ, until the developer chooses to use the project's values.
 
 ## Known limitations
 

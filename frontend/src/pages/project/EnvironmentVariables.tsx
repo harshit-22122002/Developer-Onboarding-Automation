@@ -19,8 +19,30 @@ export function EnvironmentVariables({
   ...section
 }: SectionProps & { items: EnvironmentVariable[]; hasRepositories: boolean }) {
   const editor = useEditor<EnvironmentVariable>(section.action)
-  const [shown, setShown] = useState<number[]>([])
+  const [shown, setShown] = useState<Record<number, EnvironmentVariable>>({})
   const [importing, setImporting] = useState(false)
+
+  async function reveal(item: EnvironmentVariable) {
+    const result = await section.action.run(() =>
+      send<EnvironmentVariable>(`/api/environment-variables/${item.environmentVariableId}/reveal`, 'POST'),
+    )
+    return result?.value
+  }
+
+  async function edit(item: EnvironmentVariable) {
+    const revealed = await reveal(item)
+    if (revealed) editor.open(revealed)
+  }
+
+  async function toggle(item: EnvironmentVariable) {
+    const id = item.environmentVariableId
+    if (shown[id]?.revision === item.revision) {
+      setShown(({ [id]: _hidden, ...rest }) => rest)
+      return
+    }
+    const revealed = await reveal(item)
+    if (revealed) setShown((previous) => ({ ...previous, [id]: revealed }))
+  }
 
   function remove(item: EnvironmentVariable) {
     if (!window.confirm(`Remove ${item.name}? The next setup plan removes it from developers’ .env files.`)) return
@@ -30,8 +52,6 @@ export function EnvironmentVariables({
     )
   }
 
-  const toggle = (variableId: number) =>
-    setShown(shown.includes(variableId) ? shown.filter((item) => item !== variableId) : [...shown, variableId])
   const full = items.length >= MAX_VARIABLES
 
   return (
@@ -70,28 +90,35 @@ export function EnvironmentVariables({
           <Table
             columns={['Name', 'Value', '']}
             rows={items.map((item) => {
-              const visible = shown.includes(item.environmentVariableId)
+              const revealed = shown[item.environmentVariableId]
+              const visible = revealed?.revision === item.revision
               return (
                 <tr key={item.environmentVariableId}>
                   <td className="mono">
                     <b>{item.name}</b>
                   </td>
                   <td>
-                    {item.value === null ? (
+                    {item.unreadable ? (
                       <span className="muted">Enter this value again</span>
                     ) : (
                       <div className="row">
-                        <span className="mono break">{visible ? item.value : '••••••••••'}</span>
+                        <span className="mono break">{visible ? revealed.value : '••••••••••'}</span>
                         <IconButton
                           icon={visible ? 'eyeOff' : 'eye'}
                           label={`${visible ? 'Hide' : 'Show'} ${item.name}`}
-                          onClick={() => toggle(item.environmentVariableId)}
+                          onClick={() => toggle(item)}
+                          disabled={!visible && section.action.busy}
                         />
                       </div>
                     )}
                   </td>
                   <td className="actions">
-                    <IconButton icon="edit" label={`Edit ${item.name}`} onClick={() => editor.open(item)} />
+                    <IconButton
+                      icon="edit"
+                      label={`Edit ${item.name}`}
+                      onClick={() => edit(item)}
+                      disabled={section.action.busy}
+                    />
                     <IconButton
                       icon="trash"
                       danger
@@ -108,7 +135,8 @@ export function EnvironmentVariables({
       </Panel>
       <p className="muted small row">
         <Icon name="lock" small />
-        Values are encrypted. Developers see only the names, and values are never sent to the AI.
+        Values are encrypted. Developers see only the names, values are never sent to the AI, and viewing one is
+        recorded in the audit log.
       </p>
       {editor.editing ? (
         <VariableDrawer

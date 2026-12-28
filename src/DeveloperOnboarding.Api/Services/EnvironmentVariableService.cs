@@ -16,6 +16,7 @@ public class EnvironmentVariableService
     private readonly IRepository<Project> _projects;
     private readonly IRepository<OnboardingTask> _tasks;
     private readonly ProjectChangeService _changes;
+    private readonly AuditService _audit;
     private readonly IDataProtector _protector;
 
     public EnvironmentVariableService(
@@ -23,12 +24,14 @@ public class EnvironmentVariableService
         IRepository<Project> projects,
         IRepository<OnboardingTask> tasks,
         ProjectChangeService changes,
+        AuditService audit,
         IDataProtectionProvider protection)
     {
         _variables = variables;
         _projects = projects;
         _tasks = tasks;
         _changes = changes;
+        _audit = audit;
         _protector = protection.CreateProtector("DeveloperOnboarding.EnvironmentVariables");
     }
 
@@ -134,7 +137,18 @@ public class EnvironmentVariableService
     public static EnvironmentVariableDto ToDto(EnvironmentVariable variable) =>
         new(variable.EnvironmentVariableId, variable.ProjectId, variable.Name, null, variable.Revision);
 
-    public EnvironmentVariableDto ToDtoWithValue(EnvironmentVariable variable)
+    public async Task<EnvironmentVariableDto> RevealAsync(int variableId)
+    {
+        var variable = await FindAsync(variableId);
+        await _audit.RecordViewAsync("Environment variable", variableId, variable.Name);
+        return ToDtoWithValue(variable);
+    }
+
+    /// <summary>The name without its value, noting whether the value can still be read.</summary>
+    public EnvironmentVariableDto ToMaskedDto(EnvironmentVariable variable) =>
+        ToDtoWithValue(variable) with { Value = null };
+
+    private EnvironmentVariableDto ToDtoWithValue(EnvironmentVariable variable)
     {
         try
         {
@@ -143,7 +157,7 @@ public class EnvironmentVariableService
         catch (CryptographicException)
         {
             // Left empty so an administrator can still open the project and enter the value again.
-            return ToDto(variable);
+            return ToDto(variable) with { Unreadable = true };
         }
     }
 

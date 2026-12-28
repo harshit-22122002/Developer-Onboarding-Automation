@@ -152,8 +152,10 @@ public record ProjectDetailDto(
     string FolderName = "",
     List<string>? Warnings = null);
 
-/// <param name="Value">Only returned to administrators.</param>
-public record EnvironmentVariableDto(int EnvironmentVariableId, int ProjectId, string Name, string? Value, int Revision = 0);
+/// <param name="Value">Only returned to administrators after saving or revealing it.</param>
+/// <param name="Unreadable">True when the stored value can no longer be decrypted.</param>
+public record EnvironmentVariableDto(int EnvironmentVariableId, int ProjectId, string Name, string? Value, int Revision = 0,
+    bool Unreadable = false);
 
 public class SaveEnvironmentVariableRequest
 {

@@ -22,6 +22,10 @@ const TONES: Record<string, Tone> = {
   Sent: 'good',
   Previewed: 'info',
   Invited: 'info',
+  Created: 'good',
+  Updated: 'info',
+  Deleted: 'bad',
+  Viewed: 'warn',
   Unverified: 'warn',
   TemporaryPassword: 'warn',
 }
