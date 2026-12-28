@@ -147,7 +147,7 @@ function DeveloperDrawer({ developer, others, projects, onClose, onSaved, onRelo
   const validation = useValidation(form, {
     fullName: check(form.fullName, needed('fullName', 'Enter the developer’s full name.'), singleLine('Full name'), maxLength(150, 'Full name'),
       unchanged(form.fullName, developer?.fullName) ? () => '' : personName('Full name')),
-    email: check(form.email, email, (value) => (others.some((item) => same(item.email, value)) ? 'Email is already registered.' : '')),
+    email: check(form.email, unchanged(form.email, developer?.email) ? () => '' : email, (value) => (others.some((item) => same(item.email, value)) ? 'Email is already registered.' : '')),
     phoneNumber: unchanged(form.phoneNumber, profile?.phoneNumber) ? '' : phone(form.phoneNumber),
     employeeCode: check(form.employeeCode, developer ? required('Enter an employee code.') : () => '', employeeCode,
       (value) => (value.trim() && others.some((item) => same(item.employeeCode, value)) ? 'Employee code is already in use.' : '')),
@@ -160,7 +160,7 @@ function DeveloperDrawer({ developer, others, projects, onClose, onSaved, onRelo
     managerName: check(form.managerName, singleLine('Manager name'), maxLength(150, 'Manager name'),
       unchanged(form.managerName, profile?.managerName) ? () => '' : personName('Manager name')),
     managerEmail: form.managerEmail.trim()
-      ? check(form.managerEmail, email, (value) => (same(value, form.email) ? 'The manager’s email must be different from the developer’s email.' : ''))
+      ? check(form.managerEmail, unchanged(form.managerEmail, profile?.managerEmail) ? () => '' : email, (value) => (same(value, form.email) ? 'The manager’s email must be different from the developer’s email.' : ''))
       : '',
     password: developer ? '' : password(form.password),
     newPassword: form.newPassword ? password(form.newPassword) : '',
