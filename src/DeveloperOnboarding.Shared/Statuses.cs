@@ -60,21 +60,22 @@ public static class DependencyTypes
     public static readonly IReadOnlyList<DependencyManager> Managers = new[]
     {
         new DependencyManager(Npm, "Install npm dependencies", "Runs npm install in {0}, including its package install scripts.",
-            new[] { SoftwareCatalog.NodeJs }),
-        new DependencyManager(DotNet, "Restore .NET packages", "Runs dotnet restore in {0}.", new[] { SoftwareCatalog.DotNetSdk }),
+            new[] { SoftwareCatalog.NodeJs }, "npm install", "package.json"),
+        new DependencyManager(DotNet, "Restore .NET packages", "Runs dotnet restore in {0}.", new[] { SoftwareCatalog.DotNetSdk },
+            "dotnet restore", "the .NET solution or project"),
         new DependencyManager(Python, "Install Python dependencies",
             "Creates a .venv virtual environment in {0} and installs the project's packages into it with pip.",
-            new[] { SoftwareCatalog.Python }),
+            new[] { SoftwareCatalog.Python }, "Python (pip in .venv)", "requirements.txt or pyproject.toml"),
         new DependencyManager(Yarn, "Install Yarn dependencies", "Runs yarn install in {0}, including its package install scripts.",
-            new[] { SoftwareCatalog.NodeJs, SoftwareCatalog.Yarn }),
+            new[] { SoftwareCatalog.NodeJs, SoftwareCatalog.Yarn }, "yarn install", "package.json"),
         new DependencyManager(Pnpm, "Install pnpm dependencies", "Runs pnpm install in {0}, including its package install scripts.",
-            new[] { SoftwareCatalog.NodeJs, SoftwareCatalog.Pnpm }),
+            new[] { SoftwareCatalog.NodeJs, SoftwareCatalog.Pnpm }, "pnpm install", "package.json"),
         new DependencyManager(Maven, "Download Maven dependencies",
             "Runs Maven dependency resolution in {0} with the repository's Maven wrapper or an installed Maven.",
-            new[] { SoftwareCatalog.Java }),
+            new[] { SoftwareCatalog.Java }, "Maven", "pom.xml"),
         new DependencyManager(Gradle, "Download Gradle dependencies",
-            "Runs Gradle's dependencies task in {0} with the repository's Gradle wrapper or an installed Gradle.",
-            new[] { SoftwareCatalog.Java })
+            "Runs a Gradle build without tests in {0} with the repository's Gradle wrapper or an installed Gradle.",
+            new[] { SoftwareCatalog.Java }, "Gradle", "build.gradle")
     };
 
     public static readonly string[] All = Managers.Select(manager => manager.Type).Prepend(None).ToArray();
@@ -84,7 +85,7 @@ public static class DependencyTypes
 
 /// <param name="Description">Format string where {0} is the folder the command runs in.</param>
 /// <param name="Tools">Catalog software that must be installed first.</param>
-public record DependencyManager(string Type, string Title, string Description, string[] Tools);
+public record DependencyManager(string Type, string Title, string Description, string[] Tools, string Label, string DependencyFile);
 
 public static class SoftwareStatuses
 {

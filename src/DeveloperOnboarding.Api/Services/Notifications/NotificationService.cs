@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using DeveloperOnboarding.Api.Entities;
 using DeveloperOnboarding.Api.Repositories;
+using DeveloperOnboarding.Api.Security;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
@@ -36,7 +37,7 @@ public class NotificationService
 
     public bool CanSendLinks => _options.CanSendLinks;
 
-    public void AccountLink(User user, string purpose, string token)
+    public async Task AccountLinkAsync(User user, string purpose, string token)
     {
         var name = user.Developer?.FullName;
         List<EmailDetail> details = [new("Account", user.Email)];
@@ -44,21 +45,28 @@ public class NotificationService
         {
             case AccountToken.PasswordReset:
                 QueueSecret(EmailKinds.PasswordResetLink, user.Email, name, "Reset your password",
-                    ["We received a request to reset your Developer Onboarding password. The link works once and expires in 30 minutes.",
+                    [$"We received a request to reset your Developer Onboarding password. The link works once and expires in {AccountLinkLifetimes.Describe(AccountLinkLifetimes.PasswordReset)}.",
                         "If you did not ask for this, ignore this email. Your password stays the same."],
                     details, ("Choose a new password", $"/reset-password#token={token}"));
                 break;
             case AccountToken.EmailVerification:
                 QueueSecret(EmailKinds.EmailVerification, user.Email, name, "Verify your email address",
                     ["Confirm that this email address belongs to you to finish creating your Developer Onboarding account.",
-                        "The link expires in 24 hours. If you did not create this account, ignore this email."],
+                        $"The link expires in {AccountLinkLifetimes.Describe(AccountLinkLifetimes.EmailVerification)}. If you did not create this account, ignore this email."],
                     details, ("Verify email", $"/verify-email#token={token}"));
                 break;
             case AccountToken.Invitation:
+                var invitationDetails = user.Developer is { } developer ? ProfileDetails(developer, user.Email) : details;
+                var projects = await AssignedProjectNamesAsync(user);
+                if (projects.Count > 0)
+                {
+                    invitationDetails.Add(new("Projects", string.Join(", ", projects)));
+                }
+
                 QueueSecret(EmailKinds.Invitation, user.Email, name, "You are invited to Developer Onboarding",
                     ["An administrator created a Developer Onboarding account for you. Choose your password to get started.",
-                        "This invitation works once and expires in 7 days."],
-                    user.Developer is { } developer ? ProfileDetails(developer, user.Email) : details,
+                        $"This invitation works once and expires in {AccountLinkLifetimes.Describe(AccountLinkLifetimes.Invitation)}."],
+                    invitationDetails,
                     ("Accept invitation", $"/accept-invitation#token={token}"));
                 break;
             default:
@@ -96,9 +104,7 @@ public class NotificationService
             return;
         }
 
-        var projects = projectIds.Count == 0 ? new List<string>()
-            : await _projects.Query().Where(project => projectIds.Contains(project.ProjectId))
-                .OrderBy(project => project.Name).Select(project => project.Name).ToListAsync();
+        var projects = await ProjectNamesAsync(projectIds);
         var details = ProfileDetails(developer, user.Email);
         details.Add(new("Projects", string.Join(", ", projects)));
 
@@ -290,6 +296,25 @@ public class NotificationService
         admins.ForEach(admin => Queue(kind, admin, null, subject, paragraphs, details, action));
         return admins;
     }
+
+    private async Task<List<string>> AssignedProjectNamesAsync(User user)
+    {
+        var projectIds = user.Developer?.DeveloperProjects.Select(link => link.ProjectId).ToList() ?? [];
+        if (projectIds.Count == 0 && user.Developer is { DeveloperId: > 0 } developer)
+        {
+            projectIds = await _developers.Query()
+                .Where(item => item.DeveloperId == developer.DeveloperId)
+                .SelectMany(item => item.DeveloperProjects.Select(link => link.ProjectId))
+                .ToListAsync();
+        }
+
+        return await ProjectNamesAsync(projectIds);
+    }
+
+    private async Task<List<string>> ProjectNamesAsync(IReadOnlyCollection<int> projectIds) =>
+        projectIds.Count == 0 ? []
+            : await _projects.Query().Where(project => projectIds.Contains(project.ProjectId))
+                .OrderBy(project => project.Name).Select(project => project.Name).ToListAsync();
 
     private Task<Developer?> ActiveDeveloperAsync(int developerId) =>
         _developers.Query().Include(item => item.User).FirstOrDefaultAsync(item => item.DeveloperId == developerId && item.User.IsActive);

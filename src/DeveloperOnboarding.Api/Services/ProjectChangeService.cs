@@ -73,15 +73,44 @@ public class ProjectChangeService
             return new List<string>();
         }
 
-        var requirements = await _requirements.Query()
+        return Compare(await LoadRequirementsAsync(projectIds), projectId);
+    }
+
+    /// <summary>Conflicts this project has with the other projects of its developers.</summary>
+    public async Task<List<string>> ProjectConflictsAsync(int projectId)
+    {
+        var developerIds = await _assignments.Query().Where(item => item.ProjectId == projectId).Select(item => item.DeveloperId).ToListAsync();
+        if (developerIds.Count == 0)
+        {
+            return new List<string>();
+        }
+
+        var assignments = await _assignments.Query()
+            .Where(item => developerIds.Contains(item.DeveloperId) && !item.Project.IsArchived)
+            .Select(item => new { item.DeveloperId, item.ProjectId })
+            .ToListAsync();
+        var requirements = await LoadRequirementsAsync(assignments.Select(item => item.ProjectId).Distinct().ToList());
+        var conflicts = new List<string>();
+        foreach (var developerId in developerIds)
+        {
+            var assigned = assignments.Where(item => item.DeveloperId == developerId).Select(item => item.ProjectId).ToHashSet();
+            conflicts.AddRange(Compare(requirements.Where(item => assigned.Contains(item.ProjectId)).ToList(), projectId));
+        }
+
+        return conflicts.Distinct().ToList();
+    }
+
+    private Task<List<RequirementRow>> LoadRequirementsAsync(IReadOnlyCollection<int> projectIds) =>
+        _requirements.Query()
             .Where(item => projectIds.Contains(item.ProjectId) && item.Category == ProjectRequirement.SoftwareCategory)
-            .Select(item => new { item.ProjectId, Project = item.Project.Name, item.SoftwareKey, item.SoftwareName, item.RequiredVersion, item.VersionRule })
+            .Select(item => new RequirementRow(item.ProjectId, item.Project.Name, item.SoftwareKey, item.SoftwareName, item.RequiredVersion, item.VersionRule))
             .ToListAsync();
 
+    private static List<string> Compare(IReadOnlyCollection<RequirementRow> requirements, int? projectId)
+    {
         var conflicts = new List<string>();
         foreach (var group in requirements.GroupBy(item => item.SoftwareKey))
         {
-            // Side-by-side tools can have both versions installed.
             if (SoftwareCatalog.FindSoftware(group.Key) is not { SideBySide: false })
             {
                 continue;
@@ -105,16 +134,5 @@ public class ProjectChangeService
         return conflicts;
     }
 
-    /// <summary>Conflicts this project has with the other projects of its developers.</summary>
-    public async Task<List<string>> ProjectConflictsAsync(int projectId)
-    {
-        var developers = await _assignments.Query().Where(item => item.ProjectId == projectId).Select(item => item.DeveloperId).ToListAsync();
-        var conflicts = new List<string>();
-        foreach (var developerId in developers)
-        {
-            conflicts.AddRange(await ConflictsAsync(developerId, projectId));
-        }
-
-        return conflicts.Distinct().ToList();
-    }
+    private sealed record RequirementRow(int ProjectId, string Project, string SoftwareKey, string SoftwareName, string RequiredVersion, string VersionRule);
 }

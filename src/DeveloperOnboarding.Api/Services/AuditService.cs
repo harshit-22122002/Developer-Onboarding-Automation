@@ -13,17 +13,17 @@ public class AuditService
     public const int PageSize = 50;
 
     private readonly IRepository<AuditEntry> _entries;
-    private readonly IHttpContextAccessor _http;
+    private readonly IAuditActor _actor;
 
-    public AuditService(IRepository<AuditEntry> entries, IHttpContextAccessor http)
+    public AuditService(IRepository<AuditEntry> entries, IAuditActor actor)
     {
         _entries = entries;
-        _http = http;
+        _actor = actor;
     }
 
     public async Task RecordViewAsync(string type, int id, string target)
     {
-        _entries.Add(AuditTrail.Create(_http.HttpContext, AuditEntry.Viewed, type, id.ToString(), target));
+        _entries.Add(AuditTrail.Create(_actor, AuditEntry.Viewed, type, id.ToString(), target));
         await _entries.SaveAsync();
     }
 

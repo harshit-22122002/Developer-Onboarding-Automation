@@ -4,6 +4,7 @@ using DeveloperOnboarding.Api.Entities;
 using DeveloperOnboarding.Api.Repositories;
 using DeveloperOnboarding.Shared;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace DeveloperOnboarding.Api.Services;
 
@@ -14,19 +15,22 @@ public class RequirementService
     private readonly IRepository<SetupPlan> _plans;
     private readonly ProjectAccess _access;
     private readonly ProjectChangeService _changes;
+    private readonly OnboardingPolicy _policy;
 
     public RequirementService(
         IRepository<ProjectRequirement> requirements,
         IRepository<OnboardingTask> tasks,
         IRepository<SetupPlan> plans,
         ProjectAccess access,
-        ProjectChangeService changes)
+        ProjectChangeService changes,
+        IOptions<OnboardingPolicy> policy)
     {
         _requirements = requirements;
         _tasks = tasks;
         _plans = plans;
         _access = access;
         _changes = changes;
+        _policy = policy.Value;
     }
 
     public static RequirementDto ToDto(ProjectRequirement item) =>
@@ -112,6 +116,8 @@ public class RequirementService
                 continue;
             }
 
+            RefreshDependencyVersions(plan, requirement);
+
             if (task is null || !task.IsWaiting())
             {
                 // No open task covers this tool, so a new plan is needed unless the computer already meets it.
@@ -134,10 +140,33 @@ public class RequirementService
             task.ParametersHash = PlanBuilder.HashParameters(task);
             if (satisfiedBy is not null)
             {
+                if (DateTime.UtcNow - plan.Scan.ScannedAt > _policy.ScanMaxAge)
+                {
+                    plan.OutdatedReason = $"{requirement.SoftwareName} cannot be confirmed from a scan older than {_policy.ScanMaxAge.TotalHours:0} hours.";
+                    continue;
+                }
+
                 task.Finish(TaskStates.Completed, $"Already met: {requirement.SoftwareName} {satisfiedBy} is installed.");
                 continue;
             }
 
+            task.AwaitApproval("The requirement changed. Review and approve this task again.");
+        }
+    }
+
+    private static void RefreshDependencyVersions(SetupPlan plan, ProjectRequirement requirement)
+    {
+        foreach (var task in plan.Tasks.Where(item => item.ActionType == TaskActions.InstallDependencies && item.IsWaiting()))
+        {
+            if (DependencyTypes.Find(task.DependencyType)?.Tools.Contains(requirement.SoftwareKey) != true
+                || (task.TargetVersion == requirement.RequiredVersion && task.VersionRule == requirement.VersionRule))
+            {
+                continue;
+            }
+
+            task.TargetVersion = requirement.RequiredVersion;
+            task.VersionRule = requirement.VersionRule;
+            task.ParametersHash = PlanBuilder.HashParameters(task);
             task.AwaitApproval("The requirement changed. Review and approve this task again.");
         }
     }
@@ -150,9 +179,15 @@ public class RequirementService
                 && (item.SoftwareKey == requirement.SoftwareKey || item.SettingKey == requirement.SoftwareKey)
                 && (item.Status == TaskStates.AwaitingApproval || item.Status == TaskStates.Approved))
             .ToListAsync();
-        tasks.ForEach(task => task.Skip("The requirement was removed."));
+        foreach (var task in tasks)
+        {
+            task.Skip("The requirement was removed.");
+            var plan = await _plans.Query().Include(item => item.Tasks).FirstAsync(item => item.PlanId == task.PlanId);
+            TaskDependencies.SkipDependents(task, plan);
+        }
 
         _requirements.Remove(requirement);
+        await _changes.MarkOutdatedAsync(requirement.ProjectId, $"{requirement.SoftwareName} was removed from the project requirements.");
         await _requirements.SaveAsync();
         await _changes.RefreshProgressAsync(requirement.ProjectId);
     }

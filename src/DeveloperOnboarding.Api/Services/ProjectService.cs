@@ -137,6 +137,7 @@ public class ProjectService
         }
         else
         {
+            await LoadChildrenAsync(projectId);
             _projects.Remove(project);
         }
 
@@ -148,6 +149,14 @@ public class ProjectService
 
         return hasHistory ? "Project has onboarding history, so it was archived and its open tasks were skipped." : "Project deleted.";
     }
+
+    private Task LoadChildrenAsync(int projectId) =>
+        _projects.Query()
+            .Include(project => project.Repositories)
+            .Include(project => project.Requirements)
+            .Include(project => project.EnvironmentVariables)
+            .Include(project => project.DeveloperProjects)
+            .FirstAsync(project => project.ProjectId == projectId);
 
     private async Task ArchiveAsync(Project project)
     {
@@ -173,7 +182,7 @@ public class ProjectService
             .Where(other => !other.IsArchived && other.ProjectId != project.ProjectId)
             .Select(other => other.Name)
             .ToListAsync();
-        ProjectAccess.EnsureFolderIsFree(name, otherNames, "project");
+        FolderNameRules.EnsureFree(name, otherNames, "project");
 
         project.Name = name;
         project.Description = request.Description?.Trim() ?? string.Empty;

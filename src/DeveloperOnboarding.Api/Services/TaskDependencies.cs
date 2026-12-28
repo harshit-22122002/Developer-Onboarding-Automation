@@ -7,7 +7,7 @@ namespace DeveloperOnboarding.Api.Services;
 public static class TaskDependencies
 {
     private static readonly string[] BlockingVerification = [TaskStates.AwaitingApproval, TaskStates.Approved, TaskStates.Running];
-    private static readonly string[] BlockingTask = [.. BlockingVerification, TaskStates.Failed, TaskStates.Rejected];
+    private static readonly string[] BlockingTask = [.. BlockingVerification, TaskStates.Failed, TaskStates.Rejected, TaskStates.Skipped];
 
     /// <summary>Explains why an approved task cannot run yet, or null when it is eligible.</summary>
     public static string? FindBlockedReason(OnboardingTask task, IEnumerable<OnboardingTask> planTasks)

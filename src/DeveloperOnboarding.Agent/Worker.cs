@@ -3,6 +3,7 @@ using DeveloperOnboarding.Agent.Communication;
 using DeveloperOnboarding.Agent.Execution;
 using DeveloperOnboarding.Agent.Registration;
 using DeveloperOnboarding.Agent.Scanning;
+using DeveloperOnboarding.Agent.Setup;
 using DeveloperOnboarding.Shared;
 using Microsoft.Extensions.Options;
 
@@ -81,6 +82,7 @@ public class Worker : BackgroundService
                 return;
             }
 
+            using var busy = AgentBusy.Mark();
             var result = await _executor.ExecuteAsync(task, cancellationToken);
             await _reporter.ReportAsync(task.TaskId, result, cancellationToken);
             if (result.RestartRequired)

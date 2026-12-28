@@ -121,7 +121,7 @@ public static class LogRedactor
 {
     private static readonly (Regex Pattern, string Replacement)[] Rules =
     {
-        (new Regex(@"(?i)\b(password|passwd|pwd|secret|token|api[_-]?key|client[_-]?secret)\b(\s*[=:]\s*)\S+"), "$1$2[redacted]"),
+        (new Regex(@"(?i)([A-Za-z0-9_-]*(?:password|passwd|pwd|secret|token|api[_-]?key|client[_-]?secret))(""?\s*[=:]\s*""?)[^\s""',}]+"), "$1$2[redacted]"),
         (new Regex(@"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}"), "$1 [redacted]"),
         (new Regex(@"(?i)(https?://)[^/\s:@]+:[^/\s@]+@"), "$1[redacted]@"),
         (new Regex(@"\b(AIza[0-9A-Za-z_-]{20,}|AQ\.[0-9A-Za-z_-]{20,}|gh[pousr]_[0-9A-Za-z]{20,})"), "[redacted]"),

@@ -35,14 +35,18 @@ public class AuditTests : IntegrationTest
         var name = $"SECRET_{Guid.NewGuid():N}"[..20];
         var created = await world.Admin.PostAsJsonAsync($"/api/projects/{world.ProjectId}/environment-variables", new { name, value = secret });
         var variable = (await created.Content.ReadFromJsonAsync<EnvironmentVariableDto>())!;
-        (await world.Admin.PutAsJsonAsync($"/api/environment-variables/{variable.EnvironmentVariableId}", new { name, value = secret + "2" }))
+        (await world.Admin.PutAsJsonAsync($"/api/environment-variables/{variable.EnvironmentVariableId}", new { name = name + "2", value = secret }))
+            .EnsureSuccessStatusCode();
+        var renamed = await world.Admin.GetFromJsonAsync<AuditPageDto>($"/api/audit?search={name}");
+        Assert.DoesNotContain(renamed!.Entries.SelectMany(entry => entry.Changes), change => change.Field == "Value");
+        (await world.Admin.PutAsJsonAsync($"/api/environment-variables/{variable.EnvironmentVariableId}", new { name = name + "2", value = secret + "2" }))
             .EnsureSuccessStatusCode();
         (await world.Admin.PostAsync($"/api/environment-variables/{variable.EnvironmentVariableId}/reveal", null)).EnsureSuccessStatusCode();
 
         var body = await world.Admin.GetStringAsync($"/api/audit?search={name}");
         Assert.DoesNotContain(secret, body);
         var page = await world.Admin.GetFromJsonAsync<AuditPageDto>($"/api/audit?search={name}");
-        Assert.Equal([AuditEntry.Viewed, AuditEntry.Updated, AuditEntry.Created], page!.Entries.Select(entry => entry.Action));
+        Assert.Equal([AuditEntry.Viewed, AuditEntry.Updated, AuditEntry.Updated, AuditEntry.Created], page!.Entries.Select(entry => entry.Action));
     }
 
     [Fact]
@@ -52,5 +56,27 @@ public class AuditTests : IntegrationTest
         Assert.Equal(HttpStatusCode.Forbidden, (await world.Developer.GetAsync("/api/audit")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await world.Developer.PostAsync("/api/environment-variables/1/reveal", null)).StatusCode);
         await AssertFieldError(await world.Admin.GetAsync("/api/audit?type=Nope"), HttpStatusCode.BadRequest, "type");
+    }
+
+    [Fact]
+    public async Task Deleting_a_project_records_cascaded_rows_and_readable_names()
+    {
+        var world = await ArrangeAsync();
+        var extra = await CreateProjectAsync(world.Admin, $"Audit delete {Guid.NewGuid():N}"[..24]);
+        (await world.Admin.PostAsJsonAsync($"/api/projects/{extra.ProjectId}/repositories",
+            new { name = "docs", url = "https://github.com/octocat/Hello-World.git", branch = "main", dependencyType = "None" })).EnsureSuccessStatusCode();
+        var me = (await world.Developer.GetFromJsonAsync<CurrentUserResponse>("/api/auth/me"))!;
+        var developer = (await world.Admin.GetFromJsonAsync<DeveloperDto>($"/api/developers/{me.DeveloperId}"))!;
+        (await world.Admin.PostAsync($"/api/projects/{extra.ProjectId}/developers/{developer.DeveloperId}", null)).EnsureSuccessStatusCode();
+
+        var assigned = await world.Admin.GetFromJsonAsync<AuditPageDto>($"/api/audit?type=Assignment&search={Uri.EscapeDataString(developer.FullName)}");
+        Assert.Contains(assigned!.Entries, entry => entry.Target.Contains(developer.FullName) && entry.Target.Contains(extra.Name));
+
+        (await world.Admin.DeleteAsync($"/api/projects/{extra.ProjectId}")).EnsureSuccessStatusCode();
+        var deleted = await world.Admin.GetFromJsonAsync<AuditPageDto>($"/api/audit?search={Uri.EscapeDataString(extra.Name)}");
+        Assert.Contains(deleted!.Entries, entry => entry.Action == AuditEntry.Deleted && entry.EntityType == "Project");
+        Assert.Contains(deleted.Entries, entry => entry.Action == AuditEntry.Deleted && entry.EntityType == "Assignment");
+        var repositories = await world.Admin.GetFromJsonAsync<AuditPageDto>("/api/audit?type=Repository&search=docs");
+        Assert.Contains(repositories!.Entries, entry => entry.Action == AuditEntry.Deleted && entry.Target == "docs");
     }
 }

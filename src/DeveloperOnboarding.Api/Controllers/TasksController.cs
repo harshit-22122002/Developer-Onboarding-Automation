@@ -15,33 +15,20 @@ public class TasksController : ControllerBase
 {
     private readonly TaskQueryService _queries;
     private readonly TaskApprovalService _approvals;
-    private readonly TaskExpiryService _expiry;
-    private readonly CurrentUser _currentUser;
 
-    public TasksController(TaskQueryService queries, TaskApprovalService approvals, TaskExpiryService expiry, CurrentUser currentUser)
+    public TasksController(TaskQueryService queries, TaskApprovalService approvals)
     {
         _queries = queries;
         _approvals = approvals;
-        _expiry = expiry;
-        _currentUser = currentUser;
     }
 
     [HttpGet("plans")]
-    public async Task<ActionResult<List<PlanDto>>> GetPlans([FromQuery] bool includeSuperseded = false)
-    {
-        await _expiry.ExpireApprovalsAsync(await _currentUser.DeveloperScopeAsync());
-        return Ok(await _queries.GetPlansAsync(includeSuperseded));
-    }
+    public async Task<ActionResult<List<PlanDto>>> GetPlans([FromQuery] bool includeSuperseded = false) =>
+        Ok(await _queries.GetPlansAsync(includeSuperseded));
 
     [HttpGet("tasks")]
-    public async Task<ActionResult<List<TaskDto>>> GetTasks([FromQuery] string? status)
-    {
-        TaskQueryService.EnsureKnownStatus(status);
-        var developerId = await _currentUser.DeveloperScopeAsync();
-        await _expiry.FailDisconnectedAsync(developerId);
-        await _expiry.ExpireApprovalsAsync(developerId);
-        return Ok(await _queries.GetTasksAsync(status));
-    }
+    public async Task<ActionResult<List<TaskDto>>> GetTasks([FromQuery] string? status) =>
+        Ok(await _queries.GetTasksAsync(status));
 
     [HttpGet("tasks/pending-approval")]
     public Task<ActionResult<List<TaskDto>>> GetPending() => GetTasks(TaskStates.AwaitingApproval);
