@@ -3,6 +3,7 @@ using DeveloperOnboarding.Agent.Communication;
 using DeveloperOnboarding.Agent.Execution;
 using DeveloperOnboarding.Agent.Registration;
 using DeveloperOnboarding.Agent.Scanning;
+using DeveloperOnboarding.Agent.Setup;
 using DeveloperOnboarding.Shared;
 using Microsoft.Extensions.Options;
 
@@ -83,6 +84,7 @@ public class Worker : BackgroundService
                 return;
             }
 
+            using var busy = AgentBusy.Mark();
             var result = await _executor.ExecuteAsync(task, cancellationToken);
             await _reporter.ReportAsync(task.TaskId, result, cancellationToken);
             if (result.RestartRequired)
@@ -132,6 +134,13 @@ public class Worker : BackgroundService
                 var request = await _backend.GetCleanupAsync(cancellationToken);
                 var result = _executor.CleanUp(request.Folders ?? new());
                 await _backend.FinishCleanupAsync(result, cancellationToken);
+                if (!result.Succeeded)
+                {
+                    _logger.LogWarning("Offboarding cleanup did not finish: {Note}", result.Note);
+                    await Task.Delay(TimeSpan.FromSeconds(Math.Max(1, _options.HeartbeatSeconds)), CancellationToken.None);
+                    return false;
+                }
+
                 _logger.LogWarning("Offboarding removed {Count} project variables from this computer.", result.RemovedVariables);
             }
             catch (BackendException ex) when (ex.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.NotFound)
@@ -142,9 +151,9 @@ public class Worker : BackgroundService
             _cleanedUp = true;
             return true;
         }
-        catch (Exception ex) when (ex is BackendException or HttpRequestException or OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            _logger.LogWarning("Offboarding cleanup could not be checked, retrying: {Message}", ex.Message);
+            _logger.LogWarning(ex, "Offboarding cleanup could not finish, retrying");
             await Task.Delay(TimeSpan.FromSeconds(Math.Max(1, _options.HeartbeatSeconds)), CancellationToken.None);
             return false;
         }

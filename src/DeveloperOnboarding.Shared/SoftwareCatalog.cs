@@ -7,6 +7,7 @@
 /// replace a newer one until the newer one is uninstalled.</param>
 /// <param name="Command">Command that reports the version. Empty for desktop apps that are found in Windows' installed apps.</param>
 /// <param name="PackagesByMajor">Package for each major version, when winget names them differently.</param>
+/// <param name="InstallSpaceMb">Free disk space needed to install. 0 uses the agent's default.</param>
 public record SoftwareDefinition(
     string Key,
     string Name,
@@ -17,7 +18,8 @@ public record SoftwareDefinition(
     string? VersionedWingetId = null,
     bool SideBySide = false,
     VersionRange? Available = null,
-    IReadOnlyDictionary<int, string>? PackagesByMajor = null)
+    IReadOnlyDictionary<int, string>? PackagesByMajor = null,
+    int InstallSpaceMb = 0)
 {
     public bool HasCommand => Command.Length > 0;
 }
@@ -67,6 +69,8 @@ public record SettingDefinition(string Key, string Name, string Description);
 public static class SoftwareCatalog
 {
     public const string NodeJs = "nodejs";
+    /// <summary>Current Node.js LTS major. Requirements at or above this use the LTS winget package.</summary>
+    public const int NodeLtsMajor = 26;
     public const string DotNetSdk = "dotnet-sdk";
     public const string Git = "git";
     public const string MySql = "mysql";
@@ -102,7 +106,7 @@ public static class SoftwareCatalog
         new SoftwareDefinition(Python, "Python", "Python.Python.3.13", "python.org (winget)", "python", new[] { "--version" }, VersionedWingetId: "Python.Python.{major}.{minor}", SideBySide: true,
             Available: new VersionRange("3.0", "3.15")),
         new SoftwareDefinition(Docker, "Docker Desktop", "Docker.DockerDesktop", "Docker (winget)", "docker", new[] { "--version" },
-            Available: new VersionRange("2.3", "4")),
+            Available: new VersionRange("2.3", "4"), InstallSpaceMb: 4096),
         new SoftwareDefinition(Java, "Java (JDK)", "EclipseAdoptium.Temurin.21.JDK", "Eclipse Temurin (winget)", "javac", new[] { "-version" },
             VersionedWingetId: "EclipseAdoptium.Temurin.{major}.JDK", SideBySide: true,
             Available: new VersionRange("8", "25", new[] { 8, 11, 17, 21, 25 })),
@@ -112,7 +116,7 @@ public static class SoftwareCatalog
             VersionedWingetId: "PostgreSQL.PostgreSQL.{major}", SideBySide: true,
             Available: new VersionRange("13", "18", new[] { 13, 14, 15, 16, 17, 18 })),
         new SoftwareDefinition(SqlServer, "SQL Server Express", "Microsoft.SQLServer.2025.Express", "Microsoft (winget)", "", [],
-            SideBySide: true, Available: new VersionRange("15", "17", new[] { 15, 16, 17 }),
+            SideBySide: true, Available: new VersionRange("15", "17", new[] { 15, 16, 17 }), InstallSpaceMb: 4096,
             PackagesByMajor: new Dictionary<int, string>
             {
                 [15] = "Microsoft.SQLServer.2019.Express",
@@ -122,20 +126,20 @@ public static class SoftwareCatalog
         new SoftwareDefinition(Redis, "Redis (Memurai Developer)", "Memurai.MemuraiDeveloper", "Memurai (winget)", "memurai", new[] { "--version" },
             Available: new VersionRange("2.0", "4")),
         new SoftwareDefinition(VisualStudio, "Visual Studio Community", "Microsoft.VisualStudio.Community", "Microsoft (winget)", "", [],
-            SideBySide: true, Available: new VersionRange("17", "18", new[] { 17, 18 }),
+            SideBySide: true, Available: new VersionRange("17", "18", new[] { 17, 18 }), InstallSpaceMb: 8192,
             PackagesByMajor: new Dictionary<int, string>
             {
                 [17] = "Microsoft.VisualStudio.2022.Community",
                 [18] = "Microsoft.VisualStudio.Community"
             }),
         new SoftwareDefinition(IntelliJ, "IntelliJ IDEA", "JetBrains.IntelliJIDEA", "JetBrains (winget)", "", [],
-            Available: new VersionRange("2025.3", "2026")),
+            Available: new VersionRange("2025.3", "2026"), InstallSpaceMb: 4096),
         new SoftwareDefinition(PyCharm, "PyCharm", "JetBrains.PyCharm", "JetBrains (winget)", "", [],
-            Available: new VersionRange("2025.1", "2026")),
+            Available: new VersionRange("2025.1", "2026"), InstallSpaceMb: 4096),
         new SoftwareDefinition(Rider, "JetBrains Rider", "JetBrains.Rider", "JetBrains (winget)", "", [],
-            Available: new VersionRange("2021.2", "2026")),
+            Available: new VersionRange("2021.2", "2026"), InstallSpaceMb: 4096),
         new SoftwareDefinition(WebStorm, "WebStorm", "JetBrains.WebStorm", "JetBrains (winget)", "", [],
-            Available: new VersionRange("2020.3", "2026")),
+            Available: new VersionRange("2020.3", "2026"), InstallSpaceMb: 4096),
         new SoftwareDefinition(Postman, "Postman", "Postman.Postman", "Postman (winget)", "", [],
             Available: new VersionRange("9.31", "12")),
         new SoftwareDefinition(Yarn, "Yarn", "Yarn.Yarn", "Yarn (winget)", "yarn", new[] { "--version" },

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { send } from './api'
 import { SelectField, TextField, useValidation } from './forms'
 import { useAction } from './hooks'
@@ -26,6 +26,12 @@ export function TemplateDrawer({ catalog, templates, template, fromProject, onCl
   })
   const [items, setItems] = useState<TemplateRequirement[]>(template?.requirements ?? fromProject?.requirements ?? [])
   const [missing, setMissing] = useState(false)
+  const [unadded, setUnadded] = useState(false)
+  const [pickerBlocked, setPickerBlocked] = useState(false)
+  const reportPending = useCallback((pending: boolean) => {
+    setUnadded(pending)
+    if (!pending) setPickerBlocked(false)
+  }, [])
   const taken = templates.some(
     (other) =>
       other.setupTemplateId !== template?.setupTemplateId &&
@@ -51,7 +57,8 @@ export function TemplateDrawer({ catalog, templates, template, fromProject, onCl
   async function submit() {
     const valid = validation.validate()
     setMissing(items.length === 0)
-    if (!valid || items.length === 0) return
+    setPickerBlocked(unadded)
+    if (!valid || items.length === 0 || unadded) return
     const details = { name: form.name.trim(), description: form.description.trim() }
     const requirements = items.map(toRequirementRequest)
     const saved = await action.run(() =>
@@ -117,9 +124,13 @@ export function TemplateDrawer({ catalog, templates, template, fromProject, onCl
         <RequirementPicker
           catalog={catalog}
           taken={new Set(items.map((item) => item.softwareKey))}
+          blocked={pickerBlocked}
+          onPendingChange={reportPending}
           onAdd={(item) => {
             setItems([...items, item])
             setMissing(false)
+            setUnadded(false)
+            setPickerBlocked(false)
           }}
         />
       )}
@@ -132,14 +143,23 @@ const EMPTY_ITEM = { softwareKey: '', versionRule: 'Latest', requiredVersion: ''
 function RequirementPicker({
   catalog,
   taken,
+  blocked,
+  onPendingChange,
   onAdd,
 }: {
   catalog: Catalog
   taken: Set<string>
+  blocked: boolean
+  onPendingChange: (pending: boolean) => void
   onAdd: (item: TemplateRequirement) => void
 }) {
   const [form, setForm] = useState(EMPTY_ITEM)
+  const pending = Boolean(form.softwareKey)
   const software = catalog.software.find((option) => option.key === form.softwareKey)
+
+  useEffect(() => {
+    onPendingChange(pending)
+  }, [pending, onPendingChange])
   const setting = catalog.settings.find((option) => option.key === form.softwareKey)
   const needsVersion = Boolean(software) && form.versionRule !== 'Latest'
   const validation = useValidation(
@@ -231,6 +251,11 @@ function RequirementPicker({
           Add to template
         </button>
       </div>
+      {blocked ? (
+        <p className="field-error" role="alert">
+          Add the selected requirement, or clear the selection.
+        </p>
+      ) : null}
     </fieldset>
   )
 }

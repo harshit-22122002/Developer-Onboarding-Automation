@@ -4,17 +4,6 @@ import { useApi } from '../hooks'
 import type { AuditEntry, AuditPage as AuditResult } from '../types'
 import { Badge, Messages, Page, Panel, Table, When } from '../ui'
 
-const TYPES = [
-  'Account',
-  'Assignment',
-  'Developer',
-  'Device',
-  'Environment variable',
-  'Project',
-  'Repository',
-  'Requirement',
-]
-
 const fieldName = (field: string) => field.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase()
 
 function Changes({ entry }: { entry: AuditEntry }) {
@@ -62,7 +51,7 @@ export default function AuditPage() {
           }}
         >
           <option value="">All types</option>
-          {(data?.entityTypes ?? TYPES).map((item) => (
+          {(data?.entityTypes ?? []).map((item) => (
             <option key={item} value={item}>
               {item}
             </option>

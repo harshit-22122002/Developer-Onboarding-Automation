@@ -120,6 +120,13 @@ public class TaskDispatchService
         var variables = writesEnvFile && PlanBuilder.StillMatches(task, project)
             ? _environmentVariables.Reveal(project.EnvironmentVariables)
             : null;
+        if (variables is { Count: > 0 } && !task.RemoveManagedVariables)
+        {
+            var names = string.Join('\n', variables.Select(item => item.Name).Order(StringComparer.Ordinal));
+            await _tasks.Query().Where(item => item.TaskId == task.TaskId)
+                .ExecuteUpdateAsync(update => update.SetProperty(item => item.DispatchedVariableNames, names));
+        }
+
         var verify = task.ActionType == TaskActions.VerifyEnvironment ? await LoadRequiredSoftwareAsync(projectId) : null;
 
         return new AgentTask(task.TaskId, task.ActionType, task.Title, task.SoftwareKey, task.TargetVersion, task.VersionRule,

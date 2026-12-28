@@ -262,6 +262,9 @@ public partial class OnboardingTask
 
     /// <summary>Fingerprint of the environment variables a WriteEnvFile task was built from.</summary>
     public string? EnvironmentVariablesHash { get; set; }
+
+    /// <summary>Variable names sent to the agent when this .env task was dispatched.</summary>
+    public string? DispatchedVariableNames { get; set; }
     public string? WorkingFolder { get; set; }
     public string? RepositoryFolder { get; set; }
 

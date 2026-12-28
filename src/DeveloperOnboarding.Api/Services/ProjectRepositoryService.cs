@@ -70,6 +70,7 @@ public class ProjectRepositoryService
         var repository = await FindAsync(repositoryId);
         _repositories.Remove(repository);
         await SkipTasksAsync(repositoryId, "The repository was removed.");
+        await _changes.MarkOutdatedAsync(repository.ProjectId, $"Repository {repository.Name} was removed.");
         await SaveAsync(repository.ProjectId);
     }
 
@@ -142,11 +143,16 @@ public class ProjectRepositoryService
     private async Task SkipTasksAsync(int repositoryId, string note, string? action = null)
     {
         var tasks = await _tasks.Query()
+            .Include(task => task.Plan).ThenInclude(plan => plan.Tasks)
             .Where(task => task.RepositoryId == repositoryId
                 && (action == null || task.ActionType == action)
                 && (task.Status == TaskStates.AwaitingApproval || task.Status == TaskStates.Approved))
             .ToListAsync();
-        tasks.ForEach(task => task.Skip(note));
+        foreach (var task in tasks)
+        {
+            task.Skip(note);
+            TaskDependencies.SkipDependents(task, task.Plan);
+        }
     }
 
     private async Task EnsureUniqueAsync(Repository repository)
@@ -155,7 +161,7 @@ public class ProjectRepositoryService
             .Where(other => other.ProjectId == repository.ProjectId && other.RepositoryId != repository.RepositoryId)
             .Select(other => new { other.Name, other.Url, other.Branch })
             .ToListAsync();
-        ProjectAccess.EnsureFolderIsFree(repository.Name, others.Select(other => other.Name), "repository in this project");
+        FolderNameRules.EnsureFree(repository.Name, others.Select(other => other.Name), "repository in this project");
 
         var identity = InputRules.RepositoryIdentity(repository.Url);
         var duplicate = others.FirstOrDefault(other => other.Branch == repository.Branch && InputRules.RepositoryIdentity(other.Url) == identity);

@@ -1,8 +1,6 @@
 using System.Globalization;
-using System.Security.Claims;
 using System.Text.Json;
 using DeveloperOnboarding.Api.Entities;
-using DeveloperOnboarding.Api.Security;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 
@@ -17,20 +15,20 @@ public static class AuditTrail
     private const string Hidden = "(hidden)";
     private const int MaxValueLength = 200;
 
-    private record Rule(string Type, Func<object, string> Target, string[] Fields, string[]? Secrets = null);
+    private record Rule(string Type, Func<object, string> Target, string[] Fields, IReadOnlyDictionary<string, string>? Secrets = null);
 
     private static readonly Dictionary<Type, Rule> Rules = new()
     {
         [typeof(User)] = new("Account", item => ((User)item).Email,
             [nameof(User.Email), nameof(User.IsActive), nameof(User.EmailVerified), nameof(User.InvitationPending), nameof(User.PasswordHash)],
-            [nameof(User.PasswordHash)]),
-        [typeof(Developer)] = new("Developer", item => ((Developer)item).EmployeeCode,
+            new Dictionary<string, string> { [nameof(User.PasswordHash)] = "Password" }),
+        [typeof(Developer)] = new("Developer", item => DeveloperName((Developer)item),
             [nameof(Developer.FullName), nameof(Developer.EmployeeCode), nameof(Developer.PhoneNumber), nameof(Developer.JobTitle),
                 nameof(Developer.Department), nameof(Developer.Team), nameof(Developer.Location), nameof(Developer.EmploymentType),
                 nameof(Developer.StartDate), nameof(Developer.ManagerName), nameof(Developer.ManagerEmail)]),
         [typeof(Project)] = new("Project", item => ((Project)item).Name,
             [nameof(Project.Name), nameof(Project.Description), nameof(Project.Instructions), nameof(Project.IsArchived)]),
-        [typeof(DeveloperProject)] = new("Assignment", item => $"Developer {((DeveloperProject)item).DeveloperId} on project {((DeveloperProject)item).ProjectId}",
+        [typeof(DeveloperProject)] = new("Assignment", item => AssignmentName((DeveloperProject)item),
             [nameof(DeveloperProject.DeveloperId), nameof(DeveloperProject.ProjectId)]),
         [typeof(Repository)] = new("Repository", item => ((Repository)item).Name,
             [nameof(Repository.Name), nameof(Repository.Url), nameof(Repository.Branch), nameof(Repository.DependencyType), nameof(Repository.WorkingFolder),
@@ -43,7 +41,8 @@ public static class AuditTrail
         [typeof(TemplateRequirement)] = new("Template requirement", item => ((TemplateRequirement)item).SoftwareName,
             [nameof(TemplateRequirement.RequiredVersion), nameof(TemplateRequirement.VersionRule)]),
         [typeof(EnvironmentVariable)] = new("Environment variable", item => ((EnvironmentVariable)item).Name,
-            [nameof(EnvironmentVariable.Name), nameof(EnvironmentVariable.ProtectedValue)], [nameof(EnvironmentVariable.ProtectedValue)]),
+            [nameof(EnvironmentVariable.Name), nameof(EnvironmentVariable.ProtectedValue)],
+            new Dictionary<string, string> { [nameof(EnvironmentVariable.ProtectedValue)] = "Value" }),
         [typeof(Offboarding)] = new("Offboarding", item => $"Developer {((Offboarding)item).DeveloperId}",
             [nameof(Offboarding.SecretsRotatedAt), nameof(Offboarding.SecretsRotatedBy)]),
         [typeof(Device)] = new("Device", item => ((Device)item).MachineName,
@@ -54,13 +53,8 @@ public static class AuditTrail
 
     public record Pending(EntityEntry Entry, AuditEntry Audit);
 
-    public static List<Pending> Capture(ChangeTracker tracker, HttpContext? context)
+    public static List<Pending> Capture(ChangeTracker tracker, IAuditActor actor)
     {
-        if (context is null)
-        {
-            return [];
-        }
-
         tracker.DetectChanges();
         var pending = new List<Pending>();
         foreach (var entry in tracker.Entries().ToList())
@@ -83,9 +77,9 @@ public static class AuditTrail
                 EntityState.Deleted => AuditEntry.Deleted,
                 _ => AuditEntry.Updated
             };
-            var audit = Create(context, action, rule.Type, KeyOf(entry), rule.Target(entry.Entity));
+            var audit = Create(actor, action, rule.Type, KeyOf(entry), TargetOf(tracker, entry, rule));
             audit.Changes = JsonSerializer.Serialize(changes, Json);
-            if (audit.Actor == "Anonymous" && OwnerOf(entry.Entity) is { } owner)
+            if (actor.IsAnonymous && OwnerOf(entry.Entity) is { } owner)
             {
                 // Registration and emailed account links are used by the account's owner.
                 audit.Actor = owner.Email;
@@ -108,26 +102,20 @@ public static class AuditTrail
             }
 
             audit.EntityId = KeyOf(entry);
-            audit.Target = Shorten(Rules[entry.Metadata.ClrType].Target(entry.Entity), 256);
+            audit.Target = Shorten(TargetOf(entry.Context.ChangeTracker, entry, Rules[entry.Metadata.ClrType]), 256);
         }
     }
 
-    public static AuditEntry Create(HttpContext? context, string action, string type, string id, string target)
+    public static AuditEntry Create(IAuditActor actor, string action, string type, string id, string target) => new()
     {
-        var user = context?.User;
-        int? userId = int.TryParse(user?.FindFirstValue(ClaimTypes.NameIdentifier), out var parsed) ? parsed : null;
-        var deviceId = user?.FindFirstValue(DeviceAuthenticationHandler.DeviceIdClaim);
-        return new AuditEntry
-        {
-            ActorUserId = userId,
-            Actor = user?.FindFirstValue(ClaimTypes.Email) ?? (deviceId is null ? "Anonymous" : $"Device {deviceId}"),
-            Action = action,
-            EntityType = type,
-            EntityId = id,
-            Target = Shorten(target, 256),
-            IpAddress = context?.Connection.RemoteIpAddress?.ToString()
-        };
-    }
+        ActorUserId = actor.UserId,
+        Actor = actor.Name,
+        Action = action,
+        EntityType = type,
+        EntityId = id,
+        Target = Shorten(target, 256),
+        IpAddress = actor.IpAddress
+    };
 
     private static User? OwnerOf(object entity) => entity switch
     {
@@ -153,12 +141,36 @@ public static class AuditTrail
                 continue;
             }
 
-            changes.Add(rule.Secrets?.Contains(field) == true
-                ? new AuditChange(field is nameof(User.PasswordHash) ? "Password" : "Value", Hidden, Hidden)
+            changes.Add(rule.Secrets is not null && rule.Secrets.TryGetValue(field, out var label)
+                ? new AuditChange(label, Hidden, Hidden)
                 : new AuditChange(field, Format(property.OriginalValue), Format(property.CurrentValue)));
         }
 
         return changes;
+    }
+
+    private static string TargetOf(ChangeTracker tracker, EntityEntry entry, Rule rule)
+    {
+        if (entry.Entity is DeveloperProject assignment)
+        {
+            return AssignmentName(assignment, tracker);
+        }
+
+        return rule.Target(entry.Entity);
+    }
+
+    private static string DeveloperName(Developer developer) =>
+        string.IsNullOrWhiteSpace(developer.FullName) ? developer.EmployeeCode : $"{developer.FullName} ({developer.EmployeeCode})";
+
+    private static string AssignmentName(DeveloperProject assignment, ChangeTracker? tracker = null)
+    {
+        var developer = assignment.Developer
+            ?? tracker?.Entries<Developer>().Select(entry => entry.Entity).FirstOrDefault(item => item.DeveloperId == assignment.DeveloperId);
+        var project = assignment.Project
+            ?? tracker?.Entries<Project>().Select(entry => entry.Entity).FirstOrDefault(item => item.ProjectId == assignment.ProjectId);
+        var developerName = developer is null ? $"Developer {assignment.DeveloperId}" : DeveloperName(developer);
+        var projectName = project?.Name ?? $"project {assignment.ProjectId}";
+        return $"{developerName} on {projectName}";
     }
 
     private static string KeyOf(EntityEntry entry) =>

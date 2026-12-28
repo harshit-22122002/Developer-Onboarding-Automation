@@ -53,8 +53,7 @@ public class OffboardingService
             return;
         }
 
-        var projectIds = written.Select(item => item.ProjectId).Distinct().ToList();
-        var secrets = await DescribeSecretsAsync(projectIds);
+        var secrets = await DescribeSecretsAsync(developer.DeveloperId, written.Select(item => item.ProjectId).Distinct().ToList());
         var devices = await _devices.Query().Where(device => device.DeveloperId == developer.DeveloperId).ToListAsync();
         var offboarding = new Offboarding { DeveloperId = developer.DeveloperId, SecretsToRotate = string.Join('\n', secrets) };
 
@@ -92,15 +91,17 @@ public class OffboardingService
 
     public async Task<List<OffboardingDto>> GetAllAsync()
     {
-        var rows = await _offboardings.Query().AsNoTracking()
+        var query = _offboardings.Query().AsNoTracking()
             .Include(item => item.Developer).ThenInclude(item => item.User)
             .Include(item => item.Cleanups).ThenInclude(item => item.Device)
+            .AsSplitQuery();
+        var recent = await query.OrderByDescending(item => item.StartedAt).Take(100).ToListAsync();
+        var unrotated = await query.Where(item => item.SecretsRotatedAt == null && item.SecretsToRotate != string.Empty).ToListAsync();
+        var rows = recent.Concat(unrotated).DistinctBy(item => item.OffboardingId)
             .OrderByDescending(item => item.StartedAt)
-            .Take(100)
-            .AsSplitQuery()
-            .ToListAsync();
+            .ToList();
         return rows.Select(item => new OffboardingDto(item.OffboardingId, item.DeveloperId, item.Developer.FullName, item.Developer.User.Email,
-            item.StartedAt, Lines(item.SecretsToRotate), item.SecretsRotatedAt, item.SecretsRotatedBy,
+            item.StartedAt, TextLines.Split(item.SecretsToRotate), item.SecretsRotatedAt, item.SecretsRotatedBy,
             item.Cleanups.Select(cleanup => new DeviceCleanupDto(cleanup.DeviceId, cleanup.Device.MachineName, cleanup.Status,
                 cleanup.RemovedVariables, cleanup.Note, cleanup.FinishedAt)).ToList())).ToList();
     }
@@ -130,7 +131,15 @@ public class OffboardingService
     {
         var cleanup = await FindPendingAsync(deviceId, deviceKey);
         cleanup.RemovedVariables = result.RemovedVariables;
-        cleanup.Finish(result.Succeeded ? DeviceCleanup.Completed : DeviceCleanup.Failed, result.Note);
+        if (result.Succeeded)
+        {
+            cleanup.Finish(DeviceCleanup.Completed, result.Note);
+        }
+        else
+        {
+            cleanup.Note = result.Note is { Length: > 400 } ? result.Note[..400] : result.Note;
+        }
+
         await _cleanups.SaveAsync();
     }
 
@@ -145,16 +154,28 @@ public class OffboardingService
             : throw AppException.Unauthorized("No cleanup is waiting for this device.");
     }
 
-    private async Task<List<string>> DescribeSecretsAsync(List<int> projectIds)
+    private async Task<List<string>> DescribeSecretsAsync(int developerId, List<int> projectIds)
     {
-        var variables = await _variables.Query()
-            .Where(item => projectIds.Contains(item.ProjectId))
-            .Select(item => new { Project = item.Project.Name, item.Name })
+        var dispatched = await _tasks.Query()
+            .Where(task => task.Plan.DeveloperId == developerId && task.ActionType == TaskActions.WriteEnvFile
+                && !task.RemoveManagedVariables && task.DispatchedVariableNames != null && task.DispatchedVariableNames != string.Empty)
+            .Select(task => new { Project = task.Plan.Project.Name, Names = task.DispatchedVariableNames! })
             .ToListAsync();
-        return variables.GroupBy(item => item.Project).OrderBy(group => group.Key)
-            .Select(group => $"{group.Key}: {string.Join(", ", group.Select(item => item.Name).Order(StringComparer.Ordinal))}")
+        var recorded = dispatched
+            .SelectMany(item => TextLines.Split(item.Names).Select(name => (item.Project, Name: name)))
+            .ToList();
+        if (recorded.Count == 0)
+        {
+            recorded = (await _variables.Query()
+                .Where(item => projectIds.Contains(item.ProjectId))
+                .Select(item => new { Project = item.Project.Name, item.Name })
+                .ToListAsync())
+                .Select(item => (item.Project, item.Name))
+                .ToList();
+        }
+
+        return recorded.GroupBy(item => item.Project).OrderBy(group => group.Key)
+            .Select(group => $"{group.Key}: {string.Join(", ", group.Select(item => item.Name).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.Ordinal))}")
             .ToList();
     }
-
-    public static List<string> Lines(string text) => text.Split('\n', StringSplitOptions.RemoveEmptyEntries).ToList();
 }

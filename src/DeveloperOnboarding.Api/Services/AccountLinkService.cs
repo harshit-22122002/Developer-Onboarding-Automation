@@ -37,7 +37,9 @@ public class AccountLinkService
 
     public bool CanSendLinks => _notifications.CanSendLinks;
 
-    public bool VerifiesEmail => _options.RequireEmailVerification && CanSendLinks;
+    public bool RequiresEmailVerification => _options.RequireEmailVerification;
+
+    public bool VerifiesEmail => RequiresEmailVerification && CanSendLinks;
 
     public bool RequiresPasswordChange => _options.RequirePasswordChange;
 
@@ -67,9 +69,9 @@ public class AccountLinkService
             TokenHash = SecretHasher.Hash(token),
             Email = user.Email,
             CreatedAt = now,
-            ExpiresAt = now + LifetimeOf(purpose)
+            ExpiresAt = now + AccountLinkLifetimes.Of(purpose)
         });
-        _notifications.AccountLink(user, purpose, token);
+        await _notifications.AccountLinkAsync(user, purpose, token);
     }
 
     /// <summary>Answers the same whether or not the account exists, so addresses cannot be discovered.</summary>
@@ -115,7 +117,7 @@ public class AccountLinkService
 
     public async Task ResendInvitationAsync(int developerId)
     {
-        var user = await _users.Query().Include(item => item.Developer)
+        var user = await _users.Query().Include(item => item.Developer).ThenInclude(developer => developer!.DeveloperProjects)
             .FirstOrDefaultAsync(item => item.Developer != null && item.Developer.DeveloperId == developerId)
             ?? throw AppException.NotFound("Developer was not found.");
         if (!user.IsActive || !user.InvitationPending)
@@ -204,11 +206,4 @@ public class AccountLinkService
         var normalized = email.Trim().ToLowerInvariant();
         return _users.Query().Include(item => item.Developer).FirstOrDefaultAsync(item => item.Email == normalized && item.IsActive);
     }
-
-    private static TimeSpan LifetimeOf(string purpose) => purpose switch
-    {
-        AccountToken.PasswordReset => TimeSpan.FromMinutes(30),
-        AccountToken.EmailVerification => TimeSpan.FromHours(24),
-        _ => TimeSpan.FromDays(7)
-    };
 }

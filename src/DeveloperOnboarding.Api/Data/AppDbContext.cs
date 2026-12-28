@@ -6,16 +6,16 @@ namespace DeveloperOnboarding.Api.Data;
 
 public class AppDbContext : DbContext
 {
-    private readonly IHttpContextAccessor? _http;
+    private readonly IAuditActor _actor;
 
-    public AppDbContext(DbContextOptions<AppDbContext> options, IHttpContextAccessor? http = null) : base(options)
+    public AppDbContext(DbContextOptions<AppDbContext> options, IAuditActor? actor = null) : base(options)
     {
-        _http = http;
+        _actor = actor ?? new SystemAuditActor();
     }
 
     public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
     {
-        var audit = AuditTrail.Capture(ChangeTracker, _http?.HttpContext);
+        var audit = AuditTrail.Capture(ChangeTracker, _actor);
         if (audit.Count == 0)
         {
             return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
@@ -264,6 +264,7 @@ public class AppDbContext : DbContext
             entity.Property(item => item.Status).HasMaxLength(30).IsConcurrencyToken();
             entity.Property(item => item.ParametersHash).HasMaxLength(64);
             entity.Property(item => item.EnvironmentVariablesHash).HasMaxLength(64);
+            entity.Property(item => item.DispatchedVariableNames).HasMaxLength(4000);
             entity.Property(item => item.WorkingFolder).HasMaxLength(200);
             entity.Property(item => item.RepositoryFolder).HasMaxLength(60);
             entity.Property(item => item.GitName).HasMaxLength(150);

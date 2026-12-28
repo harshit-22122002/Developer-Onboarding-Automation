@@ -100,8 +100,7 @@ public class EnvironmentVariableService
             {
                 if (!IsUnchanged(variable, name, value))
                 {
-                    variable.Name = name;
-                    variable.ProtectedValue = _protector.Protect(value);
+                    ApplyValue(variable, name, value);
                     variable.Revision++;
                     changed = true;
                 }
@@ -218,8 +217,16 @@ public class EnvironmentVariableService
             throw AppException.Taken("name", $"{name} is already defined for this project.");
         }
 
+        ApplyValue(variable, name, request.Value);
+    }
+
+    private void ApplyValue(EnvironmentVariable variable, string name, string value)
+    {
         variable.Name = name;
-        variable.ProtectedValue = _protector.Protect(request.Value);
+        if (variable.EnvironmentVariableId == 0 || ToDtoWithValue(variable).Value != value)
+        {
+            variable.ProtectedValue = _protector.Protect(value);
+        }
     }
 
     /// <summary>Open .env tasks were built from the old values, so a new plan is required.</summary>

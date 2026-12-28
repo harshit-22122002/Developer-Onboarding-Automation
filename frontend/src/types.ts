@@ -242,6 +242,7 @@ export interface RegistrationOptions {
   enabled: boolean
   allowedDomains: string[]
   emailLinks: boolean
+  invitationExpiresIn: string
 }
 
 export interface Catalog {
@@ -249,6 +250,7 @@ export interface Catalog {
   settings: (CatalogOption & { description: string })[]
   versionRules: string[]
   dependencyTypes: string[]
+  dependencyManagers: { type: string; label: string; file: string }[]
 }
 
 export interface AgentPackage {
@@ -408,6 +410,7 @@ export interface ActivityItem {
   message: string
   developerEmail: string | null
   taskId: number | null
+  result: string | null
 }
 
 export interface ProjectProgress {

@@ -8,36 +8,25 @@ using Microsoft.Extensions.Options;
 
 namespace DeveloperOnboarding.Api.Services;
 
-/// <summary>Scheduled checks, configurable under the "Monitoring" settings section.</summary>
-public class MonitoringOptions
-{
-    public bool Enabled { get; set; } = true;
-    public int CheckEveryMinutes { get; set; } = 15;
-    public int ComplianceIntervalHours { get; set; } = 24;
-    public int OverdueAfterDays { get; set; } = 7;
-    public int ReminderEveryDays { get; set; } = 3;
-    public int MaxReminders { get; set; } = 3;
-}
-
 /// <summary>Periodic compliance scans and reminders for overdue onboarding.</summary>
 public class MonitoringService
 {
     private readonly IRepository<Device> _devices;
     private readonly IRepository<Developer> _developers;
     private readonly IRepository<SetupPlan> _plans;
-    private readonly IRepository<ProjectRequirement> _requirements;
+    private readonly IRepository<Project> _projects;
     private readonly OffboardingService _offboarding;
     private readonly NotificationService _notifications;
     private readonly MonitoringOptions _options;
 
     public MonitoringService(IRepository<Device> devices, IRepository<Developer> developers, IRepository<SetupPlan> plans,
-        IRepository<ProjectRequirement> requirements, OffboardingService offboarding, NotificationService notifications,
+        IRepository<Project> projects, OffboardingService offboarding, NotificationService notifications,
         IOptions<MonitoringOptions> options)
     {
         _devices = devices;
         _developers = developers;
         _plans = plans;
-        _requirements = requirements;
+        _projects = projects;
         _offboarding = offboarding;
         _notifications = notifications;
         _options = options.Value;
@@ -76,19 +65,21 @@ public class MonitoringService
             .ToListAsync();
         if (projectIds.Count == 0)
         {
-            device.ComplianceCheckedAt = null;
-            device.ComplianceIssues = string.Empty;
+            // Keep earlier issues until a finished plan can be checked again.
             return;
         }
 
-        var requirements = await _requirements.Query().AsNoTracking()
-            .Include(item => item.Project)
-            .Where(item => projectIds.Contains(item.ProjectId) && item.Category == ProjectRequirement.SoftwareCategory)
+        var projects = await _projects.Query().AsNoTracking()
+            .Include(item => item.Requirements)
+            .Include(item => item.Repositories)
+            .Where(item => projectIds.Contains(item.ProjectId))
             .ToListAsync();
-        var issues = requirements
-            .Select(requirement => (requirement, item: PlanBuilder.Analyze(scan, [requirement]).Single()))
+        var issues = projects
+            .SelectMany(project => PlanBuilder.EffectiveRequirements(project)
+                .Where(requirement => requirement.Category == ProjectRequirement.SoftwareCategory)
+                .Select(requirement => (project, requirement, item: PlanBuilder.Analyze(scan, [requirement]).Single())))
             .Where(pair => pair.item.Status is SoftwareStatuses.Missing or SoftwareStatuses.Outdated)
-            .Select(pair => $"{pair.requirement.Project.Name}: {pair.item.Software} - {pair.item.Recommendation}")
+            .Select(pair => $"{pair.project.Name}: {pair.item.Software} - {pair.item.Recommendation}")
             .Order()
             .ToList();
 
@@ -120,17 +111,20 @@ public class MonitoringService
     }
 
     private Task<List<Developer>> UnfinishedAsync() =>
-        _developers.Query().Include(item => item.User)
+        _developers.Query().Include(item => item.User).Include(item => item.DeveloperProjects).ThenInclude(item => item.Project)
             .Where(item => item.User.IsActive && item.OnboardingStatus != Developer.Completed
                 && item.DeveloperProjects.Any(link => !link.Project.IsArchived))
             .ToListAsync();
 
-    /// <summary>Counted from the start date, or from account creation when that is later.</summary>
+    /// <summary>Counted from the latest active project assignment.</summary>
     private DateTime DueAt(Developer developer)
     {
-        var start = developer.StartDate?.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc) ?? developer.User.CreatedAt;
-        var from = start > developer.User.CreatedAt ? start : developer.User.CreatedAt;
-        return from.AddDays(Math.Max(1, _options.OverdueAfterDays));
+        var assigned = developer.DeveloperProjects
+            .Where(link => !link.Project.IsArchived)
+            .Select(link => link.AssignedOn)
+            .DefaultIfEmpty(developer.User.CreatedAt)
+            .Max();
+        return assigned.AddDays(Math.Max(1, _options.OverdueAfterDays));
     }
 
     public async Task<MonitoringDto> GetAsync()
@@ -142,7 +136,7 @@ public class MonitoringService
             .ToListAsync();
         var compliance = devices
             .Select(device => new ComplianceDto(device.DeviceId, device.MachineName, device.DeveloperId, device.Developer.FullName,
-                device.Developer.User.Email, device.ComplianceCheckedAt, OffboardingService.Lines(device.ComplianceIssues)))
+                device.Developer.User.Email, device.ComplianceCheckedAt, TextLines.Split(device.ComplianceIssues)))
             .OrderByDescending(item => item.Issues.Count).ThenBy(item => item.MachineName)
             .ToList();
         var overdue = (await UnfinishedAsync())
@@ -153,50 +147,5 @@ public class MonitoringService
             .ToList();
         return new MonitoringDto(_options.ComplianceIntervalHours, _options.OverdueAfterDays, compliance, overdue,
             await _offboarding.GetAllAsync());
-    }
-}
-
-public class MonitoringWorker : BackgroundService
-{
-    private readonly IServiceScopeFactory _scopes;
-    private readonly MonitoringOptions _options;
-    private readonly ILogger<MonitoringWorker> _logger;
-
-    public MonitoringWorker(IServiceScopeFactory scopes, IOptions<MonitoringOptions> options, ILogger<MonitoringWorker> logger)
-    {
-        _scopes = scopes;
-        _options = options.Value;
-        _logger = logger;
-    }
-
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
-    {
-        if (!_options.Enabled)
-        {
-            return;
-        }
-
-        await Task.Yield();
-        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(Math.Max(1, _options.CheckEveryMinutes)));
-        try
-        {
-            do
-            {
-                try
-                {
-                    using var scope = _scopes.CreateScope();
-                    await scope.ServiceProvider.GetRequiredService<MonitoringService>().RunAsync(DateTime.UtcNow);
-                }
-                catch (Exception exception) when (!stoppingToken.IsCancellationRequested)
-                {
-                    _logger.LogError(exception, "Scheduled monitoring failed");
-                }
-            }
-            while (await timer.WaitForNextTickAsync(stoppingToken));
-        }
-        catch (OperationCanceledException)
-        {
-            // The API is shutting down.
-        }
     }
 }

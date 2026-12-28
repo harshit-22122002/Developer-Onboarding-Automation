@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { errorMessage } from './api'
 import { useAuth, useSession } from './auth'
 import { Icon } from './icons'
 import type { IconName } from './icons'
@@ -80,6 +81,7 @@ export default function Layout({ children }: { children?: ReactNode }) {
   const session = useSession()
   // Remembering the page the menu was opened on closes it after navigating.
   const [menuPath, setMenuPath] = useState<string | null>(null)
+  const [signOutError, setSignOutError] = useState('')
   const menuOpen = menuPath === pathname
   const setMenuOpen = (open: boolean) => setMenuPath(open ? pathname : null)
   const isAdmin = session.role === 'Admin'
@@ -112,8 +114,13 @@ export default function Layout({ children }: { children?: ReactNode }) {
     .sort((a, b) => b[0].length - a[0].length)[0]
 
   async function signOut() {
-    await logout()
-    navigate('/', { replace: true })
+    setSignOutError('')
+    try {
+      await logout()
+      navigate('/', { replace: true })
+    } catch (error) {
+      setSignOutError(errorMessage(error))
+    }
   }
 
   return (
@@ -162,6 +169,11 @@ export default function Layout({ children }: { children?: ReactNode }) {
           <Search isAdmin={isAdmin} />
         </div>
         <main onClick={() => setMenuOpen(false)}>
+          {signOutError ? (
+            <p className="alert error" role="alert">
+              {signOutError}
+            </p>
+          ) : null}
           <DeveloperSummary.Provider value={developerSummary}>
             <ErrorBoundary key={pathname}>{children ?? <Outlet />}</ErrorBoundary>
           </DeveloperSummary.Provider>
@@ -230,7 +242,7 @@ function Search({ isAdmin }: { isAdmin: boolean }) {
         }}
       />
       {open && term ? (
-        <div className="search-results">
+        <div className="search-results" onMouseDown={(event) => event.preventDefault()}>
           {results.map((item) => (
             <Link key={item.key} to={item.to} onClick={reset}>
               {item.title}

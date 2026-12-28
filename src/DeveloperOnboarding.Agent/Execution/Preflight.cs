@@ -23,26 +23,43 @@ public class Preflight : IPreflight
 
     public async Task<string?> CheckAsync(AgentTask task, CancellationToken cancellationToken)
     {
-        var (folder, neededMb) = task.ActionType switch
+        if (NeedsDisk(task) && DiskProblem(task) is { } disk)
         {
-            TaskActions.InstallSoftware or TaskActions.UpdateSoftware =>
-                (Environment.SystemDirectory, InstallSpace(task.SoftwareKey)),
-            TaskActions.CloneRepository or TaskActions.InstallDependencies => (_options.ResolvedWorkspaceRoot, _options.MinimumFreeDiskMb),
-            TaskActions.CheckRepositoryAccess => (Environment.SystemDirectory, 1),
-            _ => (string.Empty, 0)
-        };
+            return disk;
+        }
+
+        return NeedsNetwork(task) ? await NetworkProblemAsync(task, cancellationToken) : null;
+    }
+
+    private static bool NeedsDisk(AgentTask task) => task.ActionType is
+        TaskActions.InstallSoftware or TaskActions.UpdateSoftware or TaskActions.CloneRepository or TaskActions.InstallDependencies;
+
+    private static bool NeedsNetwork(AgentTask task) => task.ActionType is
+        TaskActions.InstallSoftware or TaskActions.UpdateSoftware or TaskActions.CloneRepository
+        or TaskActions.InstallDependencies or TaskActions.CheckRepositoryAccess;
+
+    private string? DiskProblem(AgentTask task)
+    {
+        var neededMb = task.ActionType is TaskActions.InstallSoftware or TaskActions.UpdateSoftware
+            ? InstallSpace(task.SoftwareKey)
+            : _options.MinimumFreeDiskMb;
         if (neededMb <= 0)
         {
             return null;
         }
 
+        var folder = task.ActionType is TaskActions.InstallSoftware or TaskActions.UpdateSoftware
+            ? Environment.SystemDirectory
+            : _options.ResolvedWorkspaceRoot;
         var drive = new DriveInfo(Path.GetPathRoot(folder)!);
         var freeMb = drive.AvailableFreeSpace / (1024 * 1024);
-        if (freeMb < neededMb)
-        {
-            return $"Not enough disk space on {drive.Name}: {freeMb} MB free and {neededMb} MB needed. Free up disk space, then retry.";
-        }
+        return freeMb < neededMb
+            ? $"Not enough disk space on {drive.Name}: {freeMb} MB free and {neededMb} MB needed. Free up disk space, then retry."
+            : null;
+    }
 
+    private async Task<string?> NetworkProblemAsync(AgentTask task, CancellationToken cancellationToken)
+    {
         if (!NetworkInterface.GetIsNetworkAvailable())
         {
             return "This computer has no network connection. Connect to the internet, then retry.";
@@ -68,13 +85,10 @@ public class Preflight : IPreflight
         }
     }
 
-    private int InstallSpace(string? softwareKey) => softwareKey switch
-    {
-        SoftwareCatalog.VisualStudio => 8192,
-        SoftwareCatalog.Docker or SoftwareCatalog.SqlServer or SoftwareCatalog.IntelliJ or SoftwareCatalog.PyCharm
-            or SoftwareCatalog.Rider or SoftwareCatalog.WebStorm => 4096,
-        _ => _options.MinimumFreeDiskMb
-    };
+    private int InstallSpace(string? softwareKey) =>
+        SoftwareCatalog.FindSoftware(softwareKey) is { InstallSpaceMb: > 0 } software
+            ? software.InstallSpaceMb
+            : _options.MinimumFreeDiskMb;
 
     private static (string? Host, int Port) Target(AgentTask task)
     {

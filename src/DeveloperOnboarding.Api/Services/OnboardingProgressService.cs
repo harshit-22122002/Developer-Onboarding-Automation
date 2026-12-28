@@ -45,6 +45,8 @@ public class OnboardingProgressService
 
         if (completed && developer.OnboardingStatus != Developer.Completed)
         {
+            developer.OverdueReminders = 0;
+            developer.LastReminderAt = null;
             await _notifications.OnboardingCompletedAsync(developer,
                 developer.DeveloperProjects.Where(item => !item.Project.IsArchived).Select(item => item.Project.Name).Order());
         }

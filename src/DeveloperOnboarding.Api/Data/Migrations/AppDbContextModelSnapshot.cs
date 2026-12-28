@@ -577,6 +577,10 @@ namespace DeveloperOnboarding.Api.Data.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<string>("DispatchedVariableNames")
+                        .HasMaxLength(4000)
+                        .HasColumnType("nvarchar(4000)");
+
                     b.Property<string>("EnvironmentVariablesHash")
                         .HasMaxLength(64)
                         .HasColumnType("nvarchar(64)");

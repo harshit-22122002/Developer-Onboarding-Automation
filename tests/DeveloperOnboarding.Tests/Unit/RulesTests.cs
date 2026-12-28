@@ -1,6 +1,9 @@
+using DeveloperOnboarding.Api.Common;
+using DeveloperOnboarding.Api.DTOs;
 using DeveloperOnboarding.Api.Entities;
 using DeveloperOnboarding.Api.Services;
 using DeveloperOnboarding.Api.Services.AI;
+using DeveloperOnboarding.Api.Services.Notifications;
 using DeveloperOnboarding.Shared;
 
 namespace DeveloperOnboarding.Tests.Unit;
@@ -91,6 +94,39 @@ public class RulesTests
     }
 
     [Theory]
+    [InlineData("GITHUB_TOKEN=ghp_secretvalue")]
+    [InlineData("NPM_TOKEN=npm_secretvalue")]
+    [InlineData("access_token=abc123secret")]
+    [InlineData("{\"password\": \"hunter2\"}")]
+    public void Prefixed_and_json_secrets_are_removed_from_logs(string text)
+    {
+        var redacted = LogRedactor.Redact(text);
+
+        Assert.DoesNotContain("secret", redacted, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("hunter2", redacted);
+        Assert.DoesNotContain("abc123", redacted);
+        Assert.Contains("[redacted]", redacted);
+    }
+
+    [Fact]
+    public void Best_installed_version_compares_every_part()
+    {
+        Assert.Equal("3.12.1", VersionRules.BestInstalled(["3.11.9", "3.12.1", "3.12.0"]));
+    }
+
+    [Fact]
+    public void A_skipped_prerequisite_blocks_later_tasks()
+    {
+        var install = new OnboardingTask { Sequence = 1, ActionType = TaskActions.InstallSoftware, Status = TaskStates.Skipped, Title = "Install Git" };
+        var clone = new OnboardingTask { Sequence = 2, ActionType = TaskActions.CloneRepository, Status = TaskStates.Approved, DependsOn = "1" };
+
+        var plan = new SetupPlan { Tasks = { install, clone } };
+        Assert.Equal("Waiting for \"Install Git\" (Skipped).", TaskDependencies.FindBlockedReason(clone, plan.Tasks));
+        TaskDependencies.SkipDependents(install, plan);
+        Assert.Equal(TaskStates.Skipped, clone.Status);
+    }
+
+    [Theory]
     [InlineData(SoftwareCatalog.NodeJs, "22.18.0", true)]
     [InlineData(SoftwareCatalog.NodeJs, "18.19.0", false)]
     [InlineData(SoftwareCatalog.Python, "3.13.6", false)]
@@ -109,11 +145,80 @@ public class RulesTests
     }
 
     [Fact]
+    public void An_invalid_git_name_still_prepares_an_ssh_key()
+    {
+        var project = new Project
+        {
+            Repositories =
+            {
+                new Repository { Name = "api", Url = "git@github.com:octocat/Hello-World.git", Branch = "main", IsPrivate = true }
+            }
+        };
+
+        var tasks = PlanBuilder.BuildTasks(new EnvironmentScan(), project, new GitIdentity("Asha \"Rao\"", "asha@company.test"));
+
+        Assert.DoesNotContain(tasks, task => task.ActionType == TaskActions.SetGitIdentity);
+        Assert.Contains(tasks, task => task.ActionType == TaskActions.CreateSshKey && task.GitEmail == "asha@company.test");
+    }
+
+    [Fact]
+    public void Dependency_installs_carry_the_required_tool_version()
+    {
+        var project = new Project
+        {
+            Requirements =
+            {
+                new ProjectRequirement { SoftwareKey = SoftwareCatalog.Python, RequiredVersion = "3.12", VersionRule = VersionRules.Exact }
+            },
+            Repositories =
+            {
+                new Repository { Name = "api", Url = "https://github.com/octocat/Hello-World.git", Branch = "main", DependencyType = DependencyTypes.Python }
+            }
+        };
+
+        var install = PlanBuilder.BuildTasks(new EnvironmentScan(), project)
+            .Single(task => task.ActionType == TaskActions.InstallDependencies);
+
+        Assert.Equal("3.12", install.TargetVersion);
+        Assert.Equal(VersionRules.Exact, install.VersionRule);
+    }
+
+    [Fact]
+    public void Requirement_rules_refresh_the_approved_source_from_the_catalog()
+    {
+        var requirement = new ProjectRequirement();
+        RequirementRules.Apply(requirement, new SaveRequirementRequest
+        {
+            SoftwareKey = SoftwareCatalog.NodeJs,
+            RequiredVersion = "20.x",
+            VersionRule = VersionRules.Exact
+        });
+
+        Assert.Equal(SoftwareCatalog.FindSoftware(SoftwareCatalog.NodeJs)!.ApprovedSource, requirement.ApprovedSource);
+        Assert.Throws<AppException>(() =>
+            RequirementRules.Apply(new ProjectRequirement(), new SaveRequirementRequest
+            {
+                SoftwareKey = "removed-tool",
+                VersionRule = VersionRules.Latest
+            }));
+    }
+
+    [Fact]
     public void Google_api_keys_are_removed_from_logs()
     {
         // Made-up values in the two key formats Google issues.
         var redacted = LogRedactor.Redact("sent AQ.Zz9fakeFAKEfake_0000-1111 and AIzaFAKEfakeFAKEfake0000111122 to the server");
 
         Assert.DoesNotContain("fake", redacted, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Theory]
+    [InlineData("https://mailer.example.com", true)]
+    [InlineData("http://127.0.0.1:3000", true)]
+    [InlineData("http://localhost:3000", true)]
+    [InlineData("http://mailer.example.com", false)]
+    public void Remote_mailer_urls_require_https(string url, bool expected)
+    {
+        Assert.Equal(expected, MailerClient.IsAllowedMailerUrl(new Uri(url)));
     }
 }

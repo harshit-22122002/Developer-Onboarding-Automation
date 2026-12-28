@@ -24,6 +24,8 @@ public class MonitoringTests(ApiFactory factory) : IntegrationTest(factory)
         Assert.Equal(HttpStatusCode.Unauthorized, (await agent.GetAsync("/api/agent/tasks/next")).StatusCode);
         var cleanup = (await agent.GetFromJsonAsync<CleanupRequest>("/api/agent/cleanup"))!;
         Assert.Equal("web", Assert.Single(cleanup.Folders).RepositoryFolder);
+        (await agent.PostAsJsonAsync("/api/agent/cleanup", new CleanupResult(false, 0, "The .env file is read-only."))).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.OK, (await agent.GetAsync("/api/agent/cleanup")).StatusCode);
         (await agent.PostAsJsonAsync("/api/agent/cleanup", new CleanupResult(true, 1, null))).EnsureSuccessStatusCode();
         Assert.Equal(HttpStatusCode.Unauthorized, (await agent.GetAsync("/api/agent/cleanup")).StatusCode);
 
