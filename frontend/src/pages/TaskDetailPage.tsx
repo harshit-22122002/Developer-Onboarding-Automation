@@ -1,7 +1,18 @@
 import { useParams } from 'react-router-dom'
 import { useSession } from '../auth'
+import { Icon } from '../icons'
 import type { TaskDetail } from '../types'
-import { Badge, Messages, Page, Panel, Table, formatDate, send, useAction, useApi } from '../ui'
+import { AiCard, Badge, Messages, Page, Panel, Tile, When, formatDate, send, useAction, useApi } from '../ui'
+
+const ACTIONS: Record<string, string> = {
+  InstallSoftware: 'Install software',
+  UpdateSoftware: 'Update software',
+  CloneRepository: 'Clone repository',
+  InstallDependencies: 'Install dependencies',
+  ConfigureSetting: 'Configure setting',
+  WriteEnvFile: 'Create .env file',
+  VerifyEnvironment: 'Verify environment',
+}
 
 export default function TaskDetailPage() {
   const { id } = useParams()
@@ -11,6 +22,7 @@ export default function TaskDetailPage() {
   const action = useAction()
   const data = detail.data
   const task = data?.task
+  const analysis = data?.logs[0]?.possibleCause ? data.logs[0] : undefined
 
   async function post(path: string, body: object | undefined, message: string) {
     if (await action.run(() => send(path, 'POST', body), message)) detail.reload()
@@ -18,67 +30,87 @@ export default function TaskDetailPage() {
 
   return (
     <Page
+      back={isDeveloper ? ['/developer/progress', 'Back to progress'] : ['/admin/tasks', 'Back to tasks']}
       title={task?.title ?? 'Task'}
       subtitle={task ? `${task.projectName} · ${task.machineName} · ${task.developerEmail}` : ''}
-      actions={isDeveloper && task ? (
+      actions={task ? (
         <>
-          {['AwaitingApproval', 'Rejected'].includes(task.status) ? <button type="button" className="primary" onClick={() => post(`/api/tasks/${id}/approve`, {}, 'Approved.')}>Approve</button> : null}
-          {['AwaitingApproval', 'Approved'].includes(task.status) ? <button type="button" className="danger" onClick={() => post(`/api/tasks/${id}/reject`, {}, 'Rejected.')}>Reject</button> : null}
-          {['Failed', 'Skipped'].includes(task.status) ? <button type="button" onClick={() => post(`/api/tasks/${id}/retry`, undefined, 'Moved back to approval.')}>Retry</button> : null}
+          <Badge value={task.status} />
+          {isDeveloper && ['AwaitingApproval', 'Approved'].includes(task.status) ? <button type="button" className="danger" disabled={action.busy} onClick={() => post(`/api/tasks/${id}/reject`, {}, 'Rejected.')}>Reject</button> : null}
+          {isDeveloper && ['AwaitingApproval', 'Rejected'].includes(task.status) ? <button type="button" className="primary" disabled={action.busy} onClick={() => post(`/api/tasks/${id}/approve`, {}, 'Approved.')}>Approve</button> : null}
+          {isDeveloper && ['Failed', 'Skipped'].includes(task.status) ? <button type="button" className="primary" disabled={action.busy} onClick={() => post(`/api/tasks/${id}/retry`, undefined, 'Moved back to approval.')}><Icon name="refresh" small />Retry</button> : null}
         </>
       ) : null}
     >
       <Messages error={action.error || detail.error} message={action.message} />
       {data && task ? (
-        <>
-          <Panel title="Details">
-            <dl>
-              <dt>Status</dt><dd><Badge value={task.status} /> {task.blockedReason}</dd>
-              <dt>Action</dt><dd>{task.actionType}</dd>
-              <dt>Description</dt><dd>{task.description}</dd>
-              <dt>Reason</dt><dd>{task.reason}</dd>
-              <dt>Version</dt><dd>{task.currentVersion || '—'} → {task.targetVersion || '—'}</dd>
-              {data.repositoryUrl ? <><dt>Repository</dt><dd className="break">{data.repositoryUrl}</dd></> : null}
-            </dl>
-          </Panel>
-          <Panel title="Approval history">
-            <Table
-              columns={['Decision', 'When', 'Comment', 'Parameters']}
-              empty="No decision recorded."
-              rows={data.approvals.map((item) => (
-                <tr key={item.approvalId}>
-                  <td><Badge value={item.decision} /></td>
-                  <td>{formatDate(item.decidedAt)}</td>
-                  <td>{item.comment || '—'}</td>
-                  <td>{item.matchesCurrentParameters ? 'Current' : 'Changed since this decision'}</td>
-                </tr>
-              ))}
-            />
-          </Panel>
-          <Panel title="Execution logs">
-            {data.logs.length === 0 ? <p className="muted">This task has not been executed yet.</p> : null}
-            {data.logs.map((log) => (
-              <article key={log.logId} className="log">
-                <p><Badge value={log.result} /> {formatDate(log.startedAt)} → {formatDate(log.completedAt)}{log.exitCode === null ? '' : ` · exit code ${log.exitCode}`}</p>
-                {log.output ? <pre>{log.output}</pre> : null}
-                {log.error ? <pre className="error">{log.error}</pre> : null}
-                {log.possibleCause ? (
-                  <div className="analysis">
-                    <strong>Possible cause ({log.analysisSource})</strong>
-                    <p>{log.possibleCause}</p>
-                    <ul>{log.suggestedSteps.map((step) => <li key={step}>{step}</li>)}</ul>
-                  </div>
-                ) : null}
-              </article>
-            ))}
-            {task.status === 'Failed' ? (
-              <button type="button" onClick={() => post('/api/ai/analyze-error', { taskId: Number(id) }, '')} disabled={action.busy}>
-                {action.busy ? 'Analysing...' : 'Analyse error with AI'}
-              </button>
+        <div className="grid split">
+          <div className="stack">
+            {analysis ? (
+              <AiCard title="Possible cause" source={analysis.analysisSource}>
+                <p>{analysis.possibleCause}</p>
+                {analysis.suggestedSteps.length ? <ol>{analysis.suggestedSteps.map((step) => <li key={step}>{step}</li>)}</ol> : null}
+              </AiCard>
+            ) : task.status === 'Failed' ? (
+              <AiCard title="Need help with this failure?">
+                <p className="muted">Ask the AI to look at the error and suggest what to try next.</p>
+                <div style={{ marginTop: 12 }}>
+                  <button type="button" onClick={() => post('/api/ai/analyze-error', { taskId: Number(id) }, '')} disabled={action.busy}>
+                    <Icon name="spark" small />{action.busy ? 'Analysing...' : 'Analyse error with AI'}
+                  </button>
+                </div>
+              </AiCard>
             ) : null}
-          </Panel>
-        </>
-      ) : null}
+            <Panel title="Execution logs">
+              {data.logs.length === 0 ? <p className="muted">This task has not been executed yet.</p> : (
+                <div className="stack">
+                  {data.logs.map((log) => (
+                    <article key={log.logId} className="stack tight">
+                      <div className="between">
+                        <Badge value={log.result} />
+                        <span className="muted small">{formatDate(log.startedAt)} → {formatDate(log.completedAt)}{log.exitCode === null ? '' : ` · exit code ${log.exitCode}`}</span>
+                      </div>
+                      {log.output || log.error ? (
+                        <pre>{log.output}{log.output && log.error ? '\n' : ''}{log.error ? <span className="log-error">{log.error}</span> : null}</pre>
+                      ) : null}
+                      {log.possibleCause && log !== analysis ? <p className="muted small">Possible cause: {log.possibleCause}</p> : null}
+                    </article>
+                  ))}
+                </div>
+              )}
+            </Panel>
+          </div>
+          <div className="stack">
+            <Panel title="Details">
+              <dl>
+                <dt>Action</dt><dd>{ACTIONS[task.actionType] ?? task.actionType}</dd>
+                {task.currentVersion || task.targetVersion ? <><dt>Version</dt><dd className="mono">{task.currentVersion || 'Not installed'} → {task.targetVersion || 'Latest'}</dd></> : null}
+                <dt>Description</dt><dd>{task.description}</dd>
+                <dt>Why</dt><dd>{task.reason}</dd>
+                {data.repositoryUrl ? <><dt>Repository</dt><dd className="mono">{data.repositoryUrl}</dd></> : null}
+                {task.blockedReason ? <><dt>Waiting</dt><dd>{task.blockedReason}</dd></> : null}
+              </dl>
+            </Panel>
+            <Panel title="Approval history">
+              {data.approvals.length === 0 ? <p className="muted">No decision recorded.</p> : (
+                <ul className="timeline">
+                  {data.approvals.map((item) => (
+                    <li key={item.approvalId}>
+                      <Tile icon={item.decision === 'Approved' ? 'shield' : 'close'} tone={item.decision === 'Approved' ? 'good' : 'bad'} small />
+                      <div>
+                        <b>{item.decision}</b>
+                        <div className="muted small">{item.matchesCurrentParameters ? 'Matches current settings' : 'Settings changed since this decision'}</div>
+                        {item.comment ? <div className="small">{item.comment}</div> : null}
+                      </div>
+                      <When value={item.decidedAt} />
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Panel>
+          </div>
+        </div>
+      ) : detail.error ? null : <p className="muted">Loading...</p>}
     </Page>
   )
 }

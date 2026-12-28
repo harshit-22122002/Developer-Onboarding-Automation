@@ -1,19 +1,15 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { useSession } from '../auth'
+import { Icon } from '../icons'
 import type { Device, PairingCode } from '../types'
-import { Badge, Messages, Page, Panel, Table, formatDate, send, useAction, useApi } from '../ui'
+import { Badge, Empty, Journey, Messages, Page, Panel, Stats, Table, Tile, When, send, useAction, useApi } from '../ui'
 
 export default function DevicesPage() {
   const session = useSession()
   const isDeveloper = session.role === 'Developer'
   const devices = useApi<Device[]>('/api/agent/devices', 5000)
   const action = useAction()
-  const [pairing, setPairing] = useState<PairingCode | null>(null)
-
-  async function generateCode() {
-    const result = await action.run(() => send<PairingCode>('/api/agent/pairing-code', 'POST'))
-    if (result) setPairing(result.value)
-  }
 
   async function disconnect(device: Device) {
     if (!window.confirm(`Disconnect ${device.machineName}? Its open tasks are skipped and it must be paired again.`)) return
@@ -24,52 +20,141 @@ export default function DevicesPage() {
     if (await action.run(() => send(`/api/agent/devices/${device.deviceId}/scan-request`, 'POST'), 'Scan requested. The agent will scan within a minute.')) devices.reload()
   }
 
+  const list = devices.data
+  const count = (status: string) => list?.filter((device) => device.status === status).length ?? 0
+
+  if (isDeveloper) {
+    return (
+      <Page title="Connect your computer" subtitle="The Local Agent runs on your Windows computer and carries out the tasks you approve.">
+        <Messages error={action.error || devices.error} message={action.message} />
+        <Journey current={0} />
+        <div className="grid split">
+          <Pairing />
+          <div className="stack">
+            {list === null ? <Panel><p className="muted">Loading...</p></Panel> : null}
+            {list?.length === 0 ? <Panel title="Your computer"><Empty icon="computer">No computer connected yet.</Empty></Panel> : null}
+            {list?.map((device) => (
+              <Panel key={device.deviceId} title="Your computer" actions={<Badge value={device.status} />}>
+                <div className="stack">
+                  <div className="person">
+                    <Tile icon="computer" tone="info" />
+                    <div><b className="break">{device.machineName}</b><span className="muted small">{device.operatingSystem}{device.agentVersion ? ` · Agent ${device.agentVersion}` : ''}</span></div>
+                  </div>
+                  <dl>
+                    <dt>Last seen</dt><dd><When value={device.lastHeartbeat} /></dd>
+                    <dt>Last scan</dt><dd>{device.scanRequested ? 'Scan pending...' : <When value={device.lastScanAt} />}</dd>
+                  </dl>
+                  {device.status === 'Revoked' ? null : (
+                    <div className="row">
+                      <button type="button" onClick={() => requestScan(device)} disabled={action.busy || device.scanRequested}><Icon name="scan" small />Scan now</button>
+                      <button type="button" className="danger" onClick={() => disconnect(device)} disabled={action.busy}>Disconnect</button>
+                    </div>
+                  )}
+                  {device.status === 'Connected' ? <Link className="button primary" to="/developer/environment">Check environment<Icon name="arrow" small /></Link> : null}
+                </div>
+              </Panel>
+            ))}
+          </div>
+        </div>
+      </Page>
+    )
+  }
+
   return (
-    <Page
-      title={isDeveloper ? 'Agent connection' : 'Devices'}
-      subtitle={isDeveloper ? 'Connect your Windows computer with the Local Agent.' : 'Computers registered by developers.'}
-    >
+    <Page title="Devices" subtitle="Computers that developers have connected with the Local Agent.">
       <Messages error={action.error || devices.error} message={action.message} />
-      {isDeveloper ? (
-        <Panel title="Connect a computer">
-          <ol>
-            <li>Generate a pairing code. It works once and expires after 10 minutes.</li>
-            <li>On your computer, start the Local Agent and enter the code:
-              <pre>dotnet run --project src/DeveloperOnboarding.Agent -- --pair {pairing?.code ?? 'CODE'}</pre>
-            </li>
-            <li>The computer appears below and the first environment scan is uploaded.</li>
-          </ol>
-          <button type="button" className="primary" onClick={generateCode} disabled={action.busy}>Generate pairing code</button>
-          {pairing ? (
-            <p>Your code: <span className="code">{pairing.code}</span> <span className="muted">expires {formatDate(pairing.expiresAt)}</span></p>
-          ) : null}
-        </Panel>
+      {list ? (
+        <Stats items={[
+          ['Online', count('Connected'), 'computer', 'good'],
+          ['Offline', count('Disconnected'), 'computer', 'warn'],
+          ['Disconnected', count('Revoked'), 'close', 'bad'],
+        ]} />
       ) : null}
-      <Panel title="Registered devices">
+      <Panel flush>
         <Table
-          columns={['Computer', ...(isDeveloper ? [] : ['Developer']), 'Operating system', 'Status', 'Last heartbeat', 'Last scan', 'Agent', '']}
+          columns={['Computer', 'Developer', 'Status', 'Last seen', 'Last scan', 'Agent', '']}
           empty="No devices registered yet."
-          rows={devices.data?.map((device) => (
+          rows={list?.map((device) => (
             <tr key={device.deviceId}>
-              <td>{device.machineName}</td>
-              {isDeveloper ? null : <td>{device.developerEmail}</td>}
-              <td>{device.operatingSystem}</td>
+              <td><div className="person"><Tile icon="computer" tone="info" small /><div><b>{device.machineName}</b><span className="muted small">{device.operatingSystem}</span></div></div></td>
+              <td>{device.developerEmail}</td>
               <td><Badge value={device.status} /></td>
-              <td>{formatDate(device.lastHeartbeat)}</td>
-              <td>{device.scanRequested ? 'Scan pending...' : formatDate(device.lastScanAt)}</td>
-              <td>{device.agentVersion || '—'}</td>
-              <td className="row">
-                {device.status === 'Revoked' ? null : (
-                  <>
-                    {isDeveloper ? <button type="button" onClick={() => requestScan(device)}>Scan now</button> : null}
-                    <button type="button" className="danger" onClick={() => disconnect(device)}>Disconnect</button>
-                  </>
-                )}
+              <td><When value={device.lastHeartbeat} /></td>
+              <td>{device.scanRequested ? <span className="muted small">Scan pending...</span> : <When value={device.lastScanAt} />}</td>
+              <td className="mono">{device.agentVersion || '—'}</td>
+              <td className="actions">
+                {device.status === 'Revoked' ? null : <button type="button" className="sm danger" onClick={() => disconnect(device)} disabled={action.busy}>Disconnect</button>}
               </td>
             </tr>
           )) ?? null}
         />
       </Panel>
     </Page>
+  )
+}
+
+function Pairing() {
+  const action = useAction()
+  const [pairing, setPairing] = useState<PairingCode | null>(null)
+  const [now, setNow] = useState(() => Date.now())
+
+  useEffect(() => {
+    if (!pairing) return undefined
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [pairing])
+
+  const remaining = pairing ? Math.max(0, Math.floor((new Date(pairing.expiresAt).getTime() - now) / 1000)) : 0
+  const code = pairing && remaining > 0 ? pairing.code : null
+  const command = `dotnet run --project src/DeveloperOnboarding.Agent -- --pair ${code ?? 'CODE'}`
+
+  async function generateCode() {
+    const result = await action.run(() => send<PairingCode>('/api/agent/pairing-code', 'POST'))
+    if (result) {
+      setNow(Date.now())
+      setPairing(result.value)
+    }
+  }
+
+  return (
+    <Panel>
+      <div className="stack">
+        <Messages error={action.error} message={action.message} />
+        <div className="numbered">
+          <span className="n">1</span>
+          <div className="stack tight">
+            <div><h3>Generate a pairing code</h3><p className="muted small">Works once and expires in 10 minutes.</p></div>
+            <div className="row">
+              {code ? (
+                <>
+                  <span className="code">{code}</span>
+                  <span className="muted small">Expires in {Math.floor(remaining / 60)}:{String(remaining % 60).padStart(2, '0')}</span>
+                  <button type="button" className="sm" onClick={generateCode} disabled={action.busy}>New code</button>
+                </>
+              ) : (
+                <>
+                  <button type="button" className="primary" onClick={generateCode} disabled={action.busy}>Generate pairing code</button>
+                  {pairing ? <span className="muted small">The previous code expired.</span> : null}
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+        <div className="numbered">
+          <span className="n">2</span>
+          <div className="stack tight">
+            <div><h3>Start the Local Agent</h3><p className="muted small">Run this command on the computer you want to set up.</p></div>
+            <div className="command">
+              <pre>{command}</pre>
+              <button type="button" className="sm" onClick={() => action.run(() => navigator.clipboard.writeText(command), 'Command copied.')}><Icon name="copy" small />Copy</button>
+            </div>
+          </div>
+        </div>
+        <div className="numbered">
+          <span className="n">3</span>
+          <div><h3>Wait for the connection</h3><p className="muted small">Your computer appears on this page and its first scan starts automatically.</p></div>
+        </div>
+      </div>
+    </Panel>
   )
 }

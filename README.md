@@ -63,7 +63,7 @@ The model is set by `Gemini:Model` (default `gemini-3.5-flash-lite`). A busy or 
 
 ## Connect the Local Agent
 
-1. Sign in as a developer, open **Agent connection** and generate a pairing code (single use, 10 minutes).
+1. Sign in as a developer, open **Computer** and generate a pairing code (single use, 10 minutes).
 2. Run the agent on the developer's computer:
 
 ```powershell
@@ -132,7 +132,7 @@ The API package includes the React app, so one site serves both. Development set
 
 Demo accounts and projects are seeded only in Development. Serve everything over HTTPS, either at the reverse proxy or with a Kestrel certificate. `GET /api/health` returns 503 when the database is unreachable. Set `Agent:ServerUrl` in the agent's `appsettings.json` to the HTTPS address.
 
-Passwords need at least 8 characters with an upper-case letter, a lower-case letter, a number and a symbol. Signed-in users change theirs under **Change password**.
+Passwords need at least 8 characters with an upper-case letter, a lower-case letter, a number and a symbol. Signed-in users change theirs on the **Account** page, opened from their name at the bottom of the sidebar.
 
 ### Not yet covered
 

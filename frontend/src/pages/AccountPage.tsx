@@ -1,10 +1,12 @@
 import { useState } from 'react'
 import type { ChangeEvent, SubmitEvent } from 'react'
-import { Messages, Page, Panel, send, useAction } from '../ui'
+import { useSession } from '../auth'
+import { Messages, Page, Panel, PasswordRules, Person, send, useAction } from '../ui'
 
 const EMPTY = { currentPassword: '', newPassword: '', confirmPassword: '' }
 
 export default function AccountPage() {
+  const session = useSession()
   const [form, setForm] = useState(EMPTY)
   const action = useAction()
   const set = (field: keyof typeof EMPTY) => (event: ChangeEvent<HTMLInputElement>) => setForm({ ...form, [field]: event.target.value })
@@ -22,14 +24,16 @@ export default function AccountPage() {
   }
 
   return (
-    <Page title="Change password" subtitle="At least 8 characters with an upper-case letter, a lower-case letter, a number and a symbol.">
+    <Page title="Account" subtitle="Manage your sign-in details.">
       <Messages error={action.error} message={action.message} />
-      <Panel>
-        <form className="form-grid" onSubmit={submit}>
+      <Panel className="narrow"><Person name={session.email} detail={session.role} /></Panel>
+      <Panel className="narrow" title="Change password">
+        <form className="stack" onSubmit={submit}>
           <label>Current password<input type="password" value={form.currentPassword} onChange={set('currentPassword')} required autoComplete="current-password" /></label>
           <label>New password<input type="password" value={form.newPassword} onChange={set('newPassword')} required minLength={8} autoComplete="new-password" /></label>
+          <PasswordRules password={form.newPassword} />
           <label>Confirm new password<input type="password" value={form.confirmPassword} onChange={set('confirmPassword')} required minLength={8} autoComplete="new-password" /></label>
-          <div className="row"><button type="submit" className="primary" disabled={action.busy}>Change password</button></div>
+          <div><button type="submit" className="primary" disabled={action.busy}>Update password</button></div>
         </form>
       </Panel>
     </Page>

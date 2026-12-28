@@ -1,6 +1,7 @@
 import type { ComponentType } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { RedirectIfAuthenticated, RequireAuth } from './auth'
+import Layout from './Layout'
 import AccountPage from './pages/AccountPage'
 import AdminDashboard from './pages/AdminDashboard'
 import DeveloperDashboard from './pages/DeveloperDashboard'
@@ -54,9 +55,11 @@ export default function App() {
       {PUBLIC_ROUTES.map(([path, PublicPage]) => (
         <Route key={path} path={path} element={<RedirectIfAuthenticated><PublicPage /></RedirectIfAuthenticated>} />
       ))}
-      {(Object.keys(ROLE_ROUTES) as Role[]).flatMap((role) => ROLE_ROUTES[role].map(([path, RolePage]) => (
-        <Route key={path} path={path} element={<RequireAuth role={role}><RolePage /></RequireAuth>} />
-      )))}
+      {(Object.keys(ROLE_ROUTES) as Role[]).map((role) => (
+        <Route key={role} element={<RequireAuth role={role}><Layout /></RequireAuth>}>
+          {ROLE_ROUTES[role].map(([path, RolePage]) => <Route key={path} path={path} element={<RolePage />} />)}
+        </Route>
+      ))}
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   )

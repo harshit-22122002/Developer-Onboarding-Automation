@@ -1,19 +1,55 @@
 :root {
-  font-family: "Segoe UI", system-ui, sans-serif;
-  color: #142126;
-  background: #f3f6f7;
+  --bg: #f5f6fb;
+  --surface: #ffffff;
+  --line: #e6e8f2;
+  --line-soft: #f0f1f7;
+  --text: #171a2e;
+  --muted: #646a85;
+  --primary: #5b4cf0;
+  --primary-soft: #efedff;
+  --grad: linear-gradient(135deg, #6d5dfc 0%, #4f6df5 55%, #22a6e8 100%);
+  --grad-dark: linear-gradient(160deg, #1b1740 0%, #231d5c 55%, #173a6b 100%);
+  --good: #0f8a5f;
+  --good-bg: #e3f6ee;
+  --warn: #a15c00;
+  --warn-bg: #fff2dc;
+  --bad: #c8323f;
+  --bad-bg: #fde8ea;
+  --info: #2563c9;
+  --info-bg: #e6efff;
+  --neutral: #555b75;
+  --neutral-bg: #eef0f6;
+  --shadow: 0 1px 2px rgba(23, 26, 46, 0.04), 0 8px 24px rgba(23, 26, 46, 0.05);
+
+  font-family: "Segoe UI", Inter, system-ui, sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--text);
+  background: var(--bg);
 }
 
 * {
   box-sizing: border-box;
 }
 
-body {
+body,
+h1,
+h2,
+h3,
+p {
   margin: 0;
 }
 
-h1,
-h2,
-p {
-  margin-top: 0;
+h1 {
+  font-size: 24px;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+}
+
+h2 {
+  font-size: 16px;
+}
+
+h3 {
+  font-size: 14px;
 }

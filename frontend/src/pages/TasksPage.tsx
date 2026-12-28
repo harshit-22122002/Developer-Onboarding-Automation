@@ -1,53 +1,80 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useSession } from '../auth'
+import { Icon } from '../icons'
+import type { IconName } from '../icons'
 import type { Task, TaskStatus } from '../types'
-import { Badge, Messages, Page, Panel, Progress, Table, formatDate, useApi } from '../ui'
+import { Badge, Empty, Journey, Messages, Page, Panel, Pills, Progress, Tile, formatDate, labelOf, timeAgo, toneOf, useApi } from '../ui'
 
-const STATUSES: TaskStatus[] = ['AwaitingApproval', 'Approved', 'Rejected', 'Running', 'Completed', 'Failed', 'Skipped']
+const STATUSES: TaskStatus[] = ['AwaitingApproval', 'Approved', 'Running', 'Completed', 'Failed', 'Skipped', 'Rejected']
+
+const ICONS: Record<TaskStatus, IconName> = {
+  Pending: 'clock', AwaitingApproval: 'shield', Approved: 'clock', Rejected: 'close',
+  Running: 'play', Completed: 'check', Failed: 'close', Skipped: 'arrow',
+}
+
+function timing(task: Task): string {
+  if (task.startedAt && task.completedAt) {
+    const seconds = Math.max(0, Math.round((new Date(task.completedAt).getTime() - new Date(task.startedAt).getTime()) / 1000))
+    return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`
+  }
+  if (task.startedAt) return `Started ${timeAgo(task.startedAt).toLowerCase()}`
+  return ''
+}
 
 export default function TasksPage() {
   const session = useSession()
   const isAdmin = session.role === 'Admin'
   const [status, setStatus] = useState('')
-  const tasks = useApi<Task[]>(status ? `/api/tasks?status=${status}` : '/api/tasks', 5000)
+  const tasks = useApi<Task[]>('/api/tasks', 5000)
   const base = isAdmin ? '/admin' : '/developer'
-  const done = tasks.data?.filter((task) => task.status === 'Completed').length ?? 0
+  const all = tasks.data
+  const shown = all?.filter((task) => !status || task.status === status)
+  const done = all?.filter((task) => task.status === 'Completed').length ?? 0
 
   return (
     <Page
-      title={isAdmin ? 'Execution logs' : 'Execution progress'}
-      subtitle="Task status updates automatically. Open a task to see its logs and approval history."
+      title={isAdmin ? 'Tasks' : 'Setup progress'}
+      subtitle={isAdmin ? 'Every setup task across developers and computers.' : 'Follow each installation as it runs on your computer.'}
     >
       <Messages error={tasks.error} />
-      {!status && tasks.data?.length ? <Panel title="Progress"><Progress done={done} total={tasks.data.length} /></Panel> : null}
-      <Panel
-        title="Tasks"
-        actions={(
-          <select aria-label="Filter by status" value={status} onChange={(event) => setStatus(event.target.value)}>
-            <option value="">All statuses</option>
-            {STATUSES.map((item) => <option key={item}>{item}</option>)}
-          </select>
+      {isAdmin ? null : <Journey current={3} />}
+      {all?.length ? (
+        <Panel>
+          <div className="stack tight">
+            <h2>{done} of {all.length} tasks complete</h2>
+            <Progress done={done} total={all.length} />
+          </div>
+        </Panel>
+      ) : null}
+      <Pills
+        label="Filter by status"
+        value={status}
+        onChange={setStatus}
+        options={[['', 'All'], ...STATUSES.map((item): [string, string] => {
+          const count = all?.filter((task) => task.status === item).length ?? 0
+          return [item, count ? `${labelOf(item)} ${count}` : labelOf(item)]
+        })]}
+      />
+      <Panel flush title="Tasks" actions={<span className="muted small row"><Icon name="refresh" small />Updates automatically</span>}>
+        {!shown ? <p className="status">Loading...</p> : shown.length === 0 ? <Empty icon="list">No tasks found.</Empty> : (
+          <ul className="list">
+            {shown.map((task) => (
+              <li key={task.taskId} className="link-row">
+                <Link className="list-item" to={`${base}/tasks/${task.taskId}`}>
+                  <Tile icon={ICONS[task.status] ?? 'clock'} tone={toneOf(task.status)} small />
+                  <div className="grow">
+                    <b>{task.title}</b>
+                    <div className="muted small break">{[task.projectName, task.machineName, isAdmin ? task.developerEmail : ''].filter(Boolean).join(' · ')}</div>
+                    {task.blockedReason ? <div className="muted small">{task.blockedReason}</div> : null}
+                  </div>
+                  <span className="muted small nowrap" title={task.startedAt ? `Started ${formatDate(task.startedAt)}` : undefined}>{timing(task)}</span>
+                  <Badge value={task.status} />
+                </Link>
+              </li>
+            ))}
+          </ul>
         )}
-      >
-        <Table
-          columns={['Task', 'Project', ...(isAdmin ? ['Developer'] : []), 'Computer', 'Status', 'Started', 'Finished']}
-          empty="No tasks found."
-          rows={tasks.data?.map((task) => (
-            <tr key={task.taskId}>
-              <td><Link to={`${base}/tasks/${task.taskId}`}>{task.title}</Link></td>
-              <td>{task.projectName}</td>
-              {isAdmin ? <td>{task.developerEmail}</td> : null}
-              <td>{task.machineName}</td>
-              <td>
-                <Badge value={task.status} />
-                {task.blockedReason ? <div className="muted">{task.blockedReason}</div> : null}
-              </td>
-              <td>{formatDate(task.startedAt)}</td>
-              <td>{formatDate(task.completedAt)}</td>
-            </tr>
-          )) ?? null}
-        />
       </Panel>
     </Page>
   )

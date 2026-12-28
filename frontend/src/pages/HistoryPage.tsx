@@ -1,14 +1,21 @@
+import { useState } from 'react'
+import { useSession } from '../auth'
 import type { ActivityItem } from '../types'
-import { Activity, Messages, Page, Panel, useApi } from '../ui'
+import { Activity, Messages, Page, Panel, Pills, useApi } from '../ui'
+
+const TYPES: [string, string][] = [['', 'All'], ['Approval', 'Approvals'], ['Execution', 'Executions'], ['Plan', 'Plans'], ['Scan', 'Scans'], ['Device', 'Devices']]
 
 export default function HistoryPage() {
   const history = useApi<ActivityItem[]>('/api/history')
+  const [type, setType] = useState('')
+  const isAdmin = useSession().role === 'Admin'
 
   return (
-    <Page title="Onboarding history" subtitle="Device connections, scans, plans, approvals and task results.">
+    <Page title="History" subtitle="A timeline of approvals, scans and setup activity.">
       <Messages error={history.error} />
+      <Pills label="Filter activity" options={TYPES} value={type} onChange={setType} />
       <Panel>
-        <Activity items={history.data} />
+        <Activity items={history.data?.filter((item) => !type || item.type === type)} showDeveloper={isAdmin} />
       </Panel>
     </Page>
   )

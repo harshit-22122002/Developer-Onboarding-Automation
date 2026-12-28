@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
-import { NavLink, useNavigate } from 'react-router-dom'
+import { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from 'react'
+import type { ReactNode, SubmitEvent } from 'react'
+import { Link } from 'react-router-dom'
 import { api, errorMessage } from './api'
-import { useAuth, useSession } from './auth'
-import type { ActivityItem, Role } from './types'
+import { useSession } from './auth'
+import { Icon } from './icons'
+import type { IconName } from './icons'
+import type { ActivityItem, DeveloperDashboardData, Device } from './types'
 
 /** Loads a resource and, when an interval is given, keeps it fresh by polling. */
 export function useApi<T>(path: string | null, intervalMs = 0) {
@@ -64,89 +66,64 @@ export function useAction() {
     }
   }
 
-  return { busy, error, message, run }
+  const clear = useCallback(() => {
+    setError('')
+    setMessage('')
+  }, [])
+
+  return { busy, error, message, run, clear }
 }
+
+export type Action = ReturnType<typeof useAction>
 
 export function send<T = unknown>(path: string, method: 'POST' | 'PUT' | 'DELETE', body?: unknown): Promise<T> {
   return api<T>(path, { method, body: body === undefined ? undefined : JSON.stringify(body) })
-}
-
-const NAVIGATION: Record<Role, [path: string, label: string][]> = {
-  Admin: [
-    ['/admin', 'Dashboard'],
-    ['/admin/developers', 'Developers'],
-    ['/admin/projects', 'Projects'],
-    ['/admin/devices', 'Devices'],
-    ['/admin/tasks', 'Execution logs'],
-    ['/admin/history', 'History'],
-    ['/admin/account', 'Change password'],
-  ],
-  Developer: [
-    ['/developer', 'Dashboard'],
-    ['/developer/projects', 'My projects'],
-    ['/developer/agent', 'Agent connection'],
-    ['/developer/environment', 'Environment scan'],
-    ['/developer/plan', 'AI setup plan'],
-    ['/developer/progress', 'Execution progress'],
-    ['/developer/history', 'History'],
-    ['/developer/account', 'Change password'],
-  ],
 }
 
 interface PageProps {
   title: string
   subtitle?: string
   actions?: ReactNode
+  back?: [path: string, label: string]
   children?: ReactNode
 }
 
-export function Page({ title, subtitle, actions, children }: PageProps) {
-  const navigate = useNavigate()
-  const { logout } = useAuth()
-  const session = useSession()
-  const links = NAVIGATION[session.role]
-
-  async function signOut() {
-    await logout()
-    navigate('/')
-  }
-
+export function Page({ title, subtitle, actions, back, children }: PageProps) {
   return (
-    <div className="shell">
-      <aside className="sidebar">
-        <strong className="brand">Onboarding</strong>
-        <nav>
-          {links.map(([to, label], index) => (
-            <NavLink key={to} to={to} end={index === 0}>{label}</NavLink>
-          ))}
-        </nav>
-        <div className="sidebar-user">
-          <span>{session.email}</span>
-          <span>{session.role}</span>
-          <button type="button" onClick={signOut}>Sign out</button>
+    <div className="content">
+      <header className="page-header">
+        <div>
+          {back ? <Link className="back-link" to={back[0]}><Icon name="back" small />{back[1]}</Link> : null}
+          <h1>{title}</h1>
+          {subtitle ? <p>{subtitle}</p> : null}
         </div>
-      </aside>
-      <main className="content">
-        <header className="page-header">
-          <div>
-            <h1>{title}</h1>
-            {subtitle ? <p className="muted">{subtitle}</p> : null}
-          </div>
-          <div className="row">{actions}</div>
-        </header>
-        {children}
-      </main>
+        {actions ? <div className="row">{actions}</div> : null}
+      </header>
+      {children}
     </div>
   )
 }
 
-export function Panel({ title, actions, children }: { title?: string; actions?: ReactNode; children?: ReactNode }) {
+interface PanelProps {
+  title?: string
+  subtitle?: ReactNode
+  actions?: ReactNode
+  /** Removes the padding so a table or list reaches the edges. */
+  flush?: boolean
+  className?: string
+  children?: ReactNode
+}
+
+export function Panel({ title, subtitle, actions, flush, className = '', children }: PanelProps) {
   return (
-    <section className="panel">
+    <section className={`panel${flush ? ' flush' : ''} ${className}`}>
       {title || actions ? (
         <div className="panel-header">
-          <h2>{title}</h2>
-          <div className="row">{actions}</div>
+          <div>
+            <h2>{title}</h2>
+            {subtitle ? <p className="muted small">{subtitle}</p> : null}
+          </div>
+          {actions ? <div className="row">{actions}</div> : null}
         </div>
       ) : null}
       {children}
@@ -158,9 +135,57 @@ export function Messages({ error, message }: { error?: string; message?: string 
   return (
     <>
       {error ? <p className="alert error" role="alert">{error}</p> : null}
-      {message ? <p className="alert success" role="status">{message}</p> : null}
+      {message ? <Toast key={message} text={message} /> : null}
     </>
   )
+}
+
+function Toast({ text }: { text: string }) {
+  const [visible, setVisible] = useState(true)
+  useEffect(() => {
+    const timer = setTimeout(() => setVisible(false), 4000)
+    return () => clearTimeout(timer)
+  }, [])
+  return visible ? <div className="toast" role="status"><Icon name="check" small />{text}</div> : null
+}
+
+export type Tone = 'good' | 'warn' | 'bad' | 'info' | 'neutral' | ''
+
+export function Tile({ icon, tone = '', small = false }: { icon: IconName; tone?: Tone; small?: boolean }) {
+  return <span className={`tile ${tone}${small ? ' sm' : ''}`}><Icon name={icon} small={small} /></span>
+}
+
+export function Avatar({ name }: { name: string }) {
+  const parts = name.split('@')[0].split(/[\s._-]+/).filter(Boolean)
+  const initials = (parts.length > 1 ? parts[0][0] + parts[1][0] : (parts[0] ?? '?').slice(0, 2)).toUpperCase()
+  const color = [...name].reduce((sum, char) => sum + char.charCodeAt(0), 0) % 4
+  return <span className={`avatar c${color}`} aria-hidden="true">{initials}</span>
+}
+
+export function Person({ name, detail }: { name: string; detail?: string }) {
+  return (
+    <div className="person">
+      <Avatar name={name} />
+      <div>
+        <b className="break">{name}</b>
+        {detail ? <span className="muted small break">{detail}</span> : null}
+      </div>
+    </div>
+  )
+}
+
+export function IconButton({ icon, label, onClick, danger, disabled }: {
+  icon: IconName; label: string; onClick: () => void; danger?: boolean; disabled?: boolean
+}) {
+  return (
+    <button type="button" className={danger ? 'ghost danger' : 'ghost'} title={label} aria-label={label} onClick={onClick} disabled={disabled}>
+      <Icon name={icon} small />
+    </button>
+  )
+}
+
+export function Empty({ icon = 'box', children }: { icon?: IconName; children: ReactNode }) {
+  return <div className="empty"><Tile icon={icon} tone="neutral" /><div>{children}</div></div>
 }
 
 interface TableProps {
@@ -179,7 +204,7 @@ export function Table({ columns, rows, empty = 'Nothing to show yet.' }: TablePr
           <tr>{columns.map((column, index) => <th key={`${index}-${column}`}>{column}</th>)}</tr>
         </thead>
         <tbody>
-          {rows === null ? <tr><td colSpan={columns.length}>Loading...</td></tr> : null}
+          {rows === null ? <tr><td colSpan={columns.length} className="muted">Loading...</td></tr> : null}
           {rows?.length === 0 ? <tr><td colSpan={columns.length} className="muted">{empty}</td></tr> : null}
           {rows}
         </tbody>
@@ -188,26 +213,39 @@ export function Table({ columns, rows, empty = 'Nothing to show yet.' }: TablePr
   )
 }
 
-export function Stats({ items }: { items: [label: string, value: ReactNode][] }) {
+export function Stats({ items }: { items: [label: string, value: ReactNode, icon: IconName, tone?: Tone][] }) {
   return (
     <section className="kpis">
-      {items.map(([label, value]) => (
-        <article key={label}><span>{label}</span><b>{value}</b></article>
+      {items.map(([label, value, icon, tone]) => (
+        <article key={label} className="panel kpi">
+          <Tile icon={icon} tone={tone} />
+          <div><b>{value}</b><span className="muted small">{label}</span></div>
+        </article>
       ))}
     </section>
   )
 }
 
-const TONES: Record<string, string> = {
-  Completed: 'good', Installed: 'good', Connected: 'good', Approved: 'info', Running: 'info', InProgress: 'info',
-  AwaitingApproval: 'warn', Pending: 'warn', Outdated: 'warn', Skipped: 'neutral', Disconnected: 'neutral',
+const TONES: Record<string, Tone> = {
+  Completed: 'good', Installed: 'good', Connected: 'good', Active: 'good', Approved: 'info', Running: 'info', InProgress: 'info',
+  AwaitingApproval: 'warn', Pending: 'warn', Outdated: 'warn', Skipped: 'neutral', Disconnected: 'neutral', Inactive: 'neutral',
   Failed: 'bad', Rejected: 'bad', Missing: 'bad', Revoked: 'bad',
 }
 
-const LABELS: Record<string, string> = { AwaitingApproval: 'Awaiting approval', InProgress: 'In progress' }
+const LABELS: Record<string, string> = {
+  AwaitingApproval: 'Awaiting approval', InProgress: 'In progress', Connected: 'Online', Disconnected: 'Offline', Revoked: 'Disconnected',
+}
+
+export function toneOf(value: string): Tone {
+  return TONES[value] || 'neutral'
+}
+
+export function labelOf(value: string): string {
+  return LABELS[value] || value
+}
 
 export function Badge({ value }: { value: string }) {
-  return <span className={`badge ${TONES[value] || 'neutral'}`}>{LABELS[value] || value}</span>
+  return <span className={`badge ${toneOf(value)}`}>{labelOf(value)}</span>
 }
 
 export function Progress({ done, total }: { done: number; total: number }) {
@@ -224,19 +262,206 @@ export function formatDate(value: string | null | undefined): string {
   return value ? new Date(value).toLocaleString() : '—'
 }
 
-export function Activity({ items }: { items: ActivityItem[] | null | undefined }) {
+export function timeAgo(value: string | null | undefined): string {
+  if (!value) return 'Never'
+  const seconds = Math.round((Date.now() - new Date(value).getTime()) / 1000)
+  if (seconds < 45) return 'Just now'
+  const minutes = Math.round(seconds / 60)
+  if (minutes < 60) return `${minutes} min ago`
+  const hours = Math.round(minutes / 60)
+  if (hours < 24) return `${hours} hr ago`
+  const days = Math.round(hours / 24)
+  if (days < 7) return days === 1 ? 'Yesterday' : `${days} days ago`
+  return new Date(value).toLocaleDateString()
+}
+
+export function When({ value }: { value: string | null | undefined }) {
+  return <time className="muted small nowrap" dateTime={value ?? undefined} title={formatDate(value)}>{timeAgo(value)}</time>
+}
+
+export function plural(count: number, word: string): string {
+  return `${count} ${word}${count === 1 ? '' : 's'}`
+}
+
+function activityLook(item: ActivityItem): [IconName, Tone] {
+  switch (item.type) {
+    case 'Device': return ['computer', '']
+    case 'Scan': return ['scan', 'info']
+    case 'Plan': return ['spark', '']
+    case 'Approval': return ['shield', item.message.startsWith('Rejected') ? 'bad' : 'info']
+    case 'Execution': {
+      const result = item.message.split(':')[0]
+      return [result === 'Completed' ? 'check' : result === 'Failed' ? 'alert' : 'clock', toneOf(result)]
+    }
+    default: return ['clock', 'neutral']
+  }
+}
+
+export function Activity({ items, showDeveloper = true }: { items: ActivityItem[] | null | undefined; showDeveloper?: boolean }) {
+  const base = useSession().role === 'Admin' ? '/admin' : '/developer'
+  if (!items) return <p className="muted">Loading...</p>
+  if (items.length === 0) return <p className="muted">No activity yet.</p>
   return (
-    <Table
-      columns={['When', 'Type', 'Activity', 'Developer']}
-      empty="No activity yet."
-      rows={items?.map((item, index) => (
-        <tr key={`${item.at}-${index}`}>
-          <td className="nowrap">{formatDate(item.at)}</td>
-          <td>{item.type}</td>
-          <td>{item.message}</td>
-          <td>{item.developerEmail || '—'}</td>
-        </tr>
-      )) ?? null}
-    />
+    <ul className="timeline">
+      {items.map((item, index) => {
+        const [icon, tone] = activityLook(item)
+        return (
+          <li key={`${item.at}-${index}`}>
+            <Tile icon={icon} tone={tone} small />
+            <div>
+              {item.taskId ? <Link to={`${base}/tasks/${item.taskId}`}>{item.message}</Link> : <b>{item.message}</b>}
+              <div className="muted small">{showDeveloper && item.developerEmail ? `${item.type} · ${item.developerEmail}` : item.type}</div>
+            </div>
+            <When value={item.at} />
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
+export function Pills<T extends string>({ label, options, value, onChange }: {
+  label: string; options: [value: T, text: string][]; value: T; onChange: (value: T) => void
+}) {
+  return (
+    <div className="pills" role="group" aria-label={label}>
+      {options.map(([option, text]) => (
+        <button key={option} type="button" aria-pressed={option === value} onClick={() => onChange(option)}>{text}</button>
+      ))}
+    </div>
+  )
+}
+
+interface DrawerProps {
+  title: string
+  submitLabel: string
+  action: Action
+  onClose: () => void
+  onSubmit: () => void
+  children: ReactNode
+}
+
+/** A side panel holding one form. */
+export function Drawer({ title, submitLabel, action, onClose, onSubmit, children }: DrawerProps) {
+  const titleId = useId()
+  const form = useRef<HTMLFormElement>(null)
+  const close = useRef(onClose)
+  useEffect(() => { close.current = onClose })
+
+  useEffect(() => {
+    const previous = document.activeElement as HTMLElement | null
+    form.current?.querySelector<HTMLElement>('.drawer-body input:not(:disabled), .drawer-body select:not(:disabled), .drawer-body textarea')?.focus()
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') close.current()
+    }
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('keydown', onKey)
+      previous?.focus()
+    }
+  }, [])
+
+  function submit(event: SubmitEvent<HTMLFormElement>) {
+    event.preventDefault()
+    onSubmit()
+  }
+
+  return (
+    <div className="overlay" onMouseDown={(event) => { if (event.target === event.currentTarget && !action.busy) onClose() }}>
+      <form ref={form} className="drawer" role="dialog" aria-modal="true" aria-labelledby={titleId} onSubmit={submit}>
+        <header>
+          <h2 id={titleId}>{title}</h2>
+          <IconButton icon="close" label="Close" onClick={onClose} />
+        </header>
+        <div className="drawer-body">
+          {action.error ? <p className="alert error" role="alert">{action.error}</p> : null}
+          {children}
+        </div>
+        <footer>
+          <button type="button" onClick={onClose}>Cancel</button>
+          <button type="submit" className="primary" disabled={action.busy}>{action.busy ? 'Saving...' : submitLabel}</button>
+        </footer>
+      </form>
+    </div>
+  )
+}
+
+export function AiCard({ title, source, children }: { title: string; source?: string | null; children: ReactNode }) {
+  return (
+    <section className="ai">
+      <Tile icon="spark" />
+      <div className="grow">
+        <div className="between">
+          <h2>{title}</h2>
+          {source ? <span className="chip">{source}</span> : null}
+        </div>
+        {children}
+      </div>
+    </section>
+  )
+}
+
+const PASSWORD_RULES: [string, (value: string) => boolean][] = [
+  ['8+ characters', (value) => value.length >= 8],
+  ['Upper-case letter', (value) => /\p{Lu}/u.test(value)],
+  ['Lower-case letter', (value) => /\p{Ll}/u.test(value)],
+  ['Number', (value) => /\d/.test(value)],
+  ['Symbol', (value) => /[^\p{L}\p{N}]/u.test(value)],
+]
+
+export function PasswordRules({ password }: { password: string }) {
+  return (
+    <ul className="rules" aria-label="Password requirements">
+      {PASSWORD_RULES.map(([label, test]) => {
+        const met = test(password)
+        return <li key={label} className={met ? 'met' : ''}><Icon name={met ? 'check' : 'close'} small />{label}</li>
+      })}
+    </ul>
+  )
+}
+
+const JOURNEY: [path: string, title: string, detail: string][] = [
+  ['/developer/agent', 'Connect computer', 'Pair the Local Agent'],
+  ['/developer/environment', 'Check environment', 'Scan and analyse'],
+  ['/developer/plan', 'Approve setup plan', 'Choose what runs'],
+  ['/developer/progress', 'Finish setup', 'Track installation'],
+]
+
+/** Dashboard figures plus whether any computer is paired, including one that is offline right now. */
+export type DeveloperProgress = DeveloperDashboardData & { hasComputer: boolean }
+
+export function withComputer(summary: DeveloperDashboardData, devices: Device[] | null): DeveloperProgress {
+  const paired = devices?.some((device) => device.status !== 'Revoked') ?? false
+  return { ...summary, hasComputer: summary.connectedDevices > 0 || paired }
+}
+
+export const DeveloperSummary = createContext<DeveloperProgress | null>(null)
+
+/** Index of the onboarding step a developer should do next, or 4 once onboarding is complete. */
+export function journeyStep(summary: DeveloperProgress): number {
+  if (summary.assignedProjects === 0) return 0
+  if (summary.onboardingStatus === 'Completed') return 4
+  if (!summary.hasComputer) return 0
+  if (summary.totalTasks === 0) return 1
+  if (summary.awaitingApproval > 0) return 2
+  return 3
+}
+
+/** The four onboarding steps. `current` is the highlighted step; finished steps come from the developer's progress. */
+export function Journey({ current, summary }: { current: number; summary?: DeveloperProgress }) {
+  const shared = useContext(DeveloperSummary)
+  const progress = summary ?? shared
+  const reached = progress ? journeyStep(progress) : 0
+  return (
+    <ol className="panel steps" aria-label="Onboarding steps">
+      {JOURNEY.map(([to, title, detail], index) => (
+        <li key={to} className={index === current ? 'now' : index < reached ? 'done' : ''}>
+          <Link to={to} aria-current={index === current ? 'step' : undefined}>
+            <span className="dot">{index < reached && index !== current ? <Icon name="check" small /> : index + 1}</span>
+            <span><b>{title}</b><span className="muted small">{detail}</span></span>
+          </Link>
+        </li>
+      ))}
+    </ol>
   )
 }

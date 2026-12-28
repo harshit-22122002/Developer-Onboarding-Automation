@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
+import { Icon } from '../icons'
 import type { BulkDecisionResult, Plan, Task } from '../types'
-import { Badge, Messages, Page, Panel, Table, formatDate, send, useAction, useApi } from '../ui'
+import { AiCard, Badge, Empty, Journey, Messages, Page, Panel, plural, send, timeAgo, useAction, useApi } from '../ui'
 
 const canApprove = (task: Task) => task.status === 'AwaitingApproval' || task.status === 'Rejected'
 const canReject = (task: Task) => task.status === 'AwaitingApproval' || task.status === 'Approved'
@@ -10,10 +11,17 @@ export default function SetupPlanPage() {
   const plans = useApi<Plan[]>('/api/plans', 5000)
 
   return (
-    <Page title="AI setup plan" subtitle="Nothing runs on your computer until you approve it.">
+    <Page title="Your setup plan" subtitle="Nothing runs on your computer until you approve it.">
       <Messages error={plans.error} />
+      <Journey current={2} />
+      {plans.data === null && !plans.error ? <p className="muted">Loading...</p> : null}
       {plans.data?.length === 0 ? (
-        <Panel><p>No setup plan yet. <Link to="/developer/environment">Scan and generate a plan.</Link></p></Panel>
+        <Panel>
+          <Empty icon="spark">
+            <p>No setup plan yet.</p>
+            <Link className="button primary" to="/developer/environment">Scan and generate a plan</Link>
+          </Empty>
+        </Panel>
       ) : null}
       {plans.data?.map((plan) => <PlanPanel key={plan.planId} plan={plan} reload={plans.reload} />)}
     </Page>
@@ -27,11 +35,14 @@ function PlanPanel({ plan, reload }: { plan: Plan; reload: () => void }) {
   const chosen = selected.filter((id) => eligible.includes(id))
 
   async function decide(task: Task, decision: 'approve' | 'reject') {
-    if (await action.run(() => send(`/api/tasks/${task.taskId}/${decision}`, 'POST', {}))) reload()
+    if (await action.run(() => send(`/api/tasks/${task.taskId}/${decision}`, 'POST', {}), decision === 'approve' ? 'Task approved.' : 'Task rejected.')) reload()
   }
 
   async function bulk(decision: 'Approved' | 'Rejected') {
-    const result = await action.run(() => send<BulkDecisionResult>('/api/tasks/bulk', 'POST', { taskIds: chosen, decision }))
+    const result = await action.run(
+      () => send<BulkDecisionResult>('/api/tasks/bulk', 'POST', { taskIds: chosen, decision }),
+      (value) => `${plural(value.updated, 'task')} ${decision.toLowerCase()}.`,
+    )
     if (!result) return
     setSelected([])
     reload()
@@ -40,51 +51,57 @@ function PlanPanel({ plan, reload }: { plan: Plan; reload: () => void }) {
   }
 
   const toggle = (id: number) => setSelected(selected.includes(id) ? selected.filter((item) => item !== id) : [...selected, id])
+  const allChosen = chosen.length > 0 && chosen.length === eligible.length
 
   return (
-    <Panel
-      title={`${plan.projectName} on ${plan.machineName}`}
-      actions={(
-        <>
-          <button type="button" onClick={() => setSelected(chosen.length === eligible.length ? [] : eligible)} disabled={!eligible.length}>
-            {chosen.length && chosen.length === eligible.length ? 'Clear selection' : 'Select all'}
-          </button>
-          <button type="button" className="primary" onClick={() => bulk('Approved')} disabled={!chosen.length || action.busy}>Approve selected</button>
-          <button type="button" className="danger" onClick={() => bulk('Rejected')} disabled={!chosen.length || action.busy}>Reject selected</button>
-        </>
-      )}
-    >
-      <Messages error={action.error} />
-      <p>{plan.summary}</p>
-      <p className="muted">Generated {formatDate(plan.createdAt)} · Source: {plan.source}</p>
-      <Table
-        columns={['', '#', 'Task', 'Why', 'Version', 'Status', '']}
-        empty="Your environment already meets every requirement."
-        rows={plan.tasks.map((task) => (
-          <tr key={task.taskId}>
-            <td>
+    <div className="stack">
+      <Messages error={action.error} message={action.message} />
+      <AiCard title={`${plan.projectName} on ${plan.machineName}`} source={plan.source}>
+        <p>{plan.summary}</p>
+        <p className="muted small">Generated {timeAgo(plan.createdAt).toLowerCase()}</p>
+      </AiCard>
+      <Panel
+        flush
+        title={plural(plan.tasks.length, 'task')}
+        subtitle={<span className="row"><Icon name="shield" small />Only approved tasks run</span>}
+        actions={eligible.length ? (
+          <button type="button" className="sm" onClick={() => setSelected(allChosen ? [] : eligible)}>{allChosen ? 'Clear selection' : 'Select all'}</button>
+        ) : null}
+      >
+        {plan.tasks.length === 0 ? <Empty icon="check">Your environment already meets every requirement.</Empty> : null}
+        {plan.tasks.map((task) => (
+          <div className="task" key={task.taskId}>
+            <div className="pick">
               {eligible.includes(task.taskId) ? (
                 <input type="checkbox" aria-label={`Select ${task.title}`} checked={chosen.includes(task.taskId)} onChange={() => toggle(task.taskId)} />
               ) : null}
-            </td>
-            <td>{task.sequence}</td>
-            <td>
-              <Link to={`/developer/tasks/${task.taskId}`}>{task.title}</Link>
-              <div className="muted">{task.description}</div>
-            </td>
-            <td>{task.reason}</td>
-            <td className="nowrap">{task.targetVersion || task.currentVersion ? `${task.currentVersion || 'none'} → ${task.targetVersion || 'latest'}` : '—'}</td>
-            <td>
-              <Badge value={task.status} />
-              {task.blockedReason ? <div className="muted">{task.blockedReason}</div> : null}
-            </td>
-            <td className="row">
-              {canApprove(task) ? <button type="button" onClick={() => decide(task, 'approve')} disabled={action.busy}>Approve</button> : null}
-              {canReject(task) ? <button type="button" className="danger" onClick={() => decide(task, 'reject')} disabled={action.busy}>Reject</button> : null}
-            </td>
-          </tr>
+            </div>
+            <span className="num">{task.sequence}</span>
+            <div>
+              <Link className="title" to={`/developer/tasks/${task.taskId}`}>{task.title}</Link>
+              <div className="muted small break">{task.description}</div>
+              <div className="meta">
+                <Badge value={task.status} />
+                {task.targetVersion || task.currentVersion ? <span className="chip mono">{task.currentVersion || 'Not installed'} → {task.targetVersion || 'Latest'}</span> : null}
+                <span className="muted small">{task.reason}</span>
+              </div>
+              {task.blockedReason ? <div className="muted small" style={{ marginTop: 6 }}>{task.blockedReason}</div> : null}
+            </div>
+            <div className="row">
+              {canReject(task) ? <button type="button" className="sm danger" onClick={() => decide(task, 'reject')} disabled={action.busy}>Reject</button> : null}
+              {canApprove(task) ? <button type="button" className="sm" onClick={() => decide(task, 'approve')} disabled={action.busy}>Approve</button> : null}
+            </div>
+          </div>
         ))}
-      />
-    </Panel>
+      </Panel>
+      {chosen.length ? (
+        <div className="bulk">
+          <span className="grow">{plural(chosen.length, 'task')} selected</span>
+          <button type="button" onClick={() => setSelected([])}>Clear</button>
+          <button type="button" className="danger" onClick={() => bulk('Rejected')} disabled={action.busy}>Reject</button>
+          <button type="button" className="primary" onClick={() => bulk('Approved')} disabled={action.busy}>Approve selected</button>
+        </div>
+      ) : null}
+    </div>
   )
 }
